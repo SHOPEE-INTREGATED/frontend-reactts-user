@@ -1,0 +1,323 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+
+  --bg-app-light: #f8fafc;
+  --bg-app-dark: #0b1120;
+  --bg-surface-light: #ffffff;
+  --bg-surface-dark: #111827;
+  --bg-subtle-light: #f1f5f9;
+  --bg-subtle-dark: #1e293b;
+  --bg-hover-light: #f8fafc;
+  --bg-hover-dark: #1f2937;
+  --bg-input-light: #ffffff;
+  --bg-input-dark: #0f172a;
+  --text-primary-light: #0f172a;
+  --text-primary-dark: #f1f5f9;
+  --text-secondary-light: #475569;
+  --text-secondary-dark: #94a3b8;
+  --border-subtle-light: #e2e8f0;
+  --border-subtle-dark: #1f2937;
+  --border-input-light: #cbd5e1;
+  --border-input-dark: #334155;
+  --accent-soft-light: #ecfdf5;
+  --accent-soft-dark: #064e3b;
+  --accent-text-light: #065f46;
+  --accent-text-dark: #a7f3d0;
+
+  --tone-success-bg-light: #ecfdf5;
+  --tone-success-bg-dark: rgba(16, 185, 129, 0.16);
+  --tone-success-ink-light: #065f46;
+  --tone-success-ink-dark: #6ee7b7;
+
+  --tone-warning-bg-light: #fffbeb;
+  --tone-warning-bg-dark: rgba(245, 158, 11, 0.16);
+  --tone-warning-ink-light: #92400e;
+  --tone-warning-ink-dark: #fcd34d;
+
+  --tone-danger-bg-light: #fff1f2;
+  --tone-danger-bg-dark: rgba(244, 63, 94, 0.16);
+  --tone-danger-ink-light: #9f1239;
+  --tone-danger-ink-dark: #fda4af;
+
+  --tone-info-bg-light: #f0f9ff;
+  --tone-info-bg-dark: rgba(14, 165, 233, 0.16);
+  --tone-info-ink-light: #075985;
+  --tone-info-ink-dark: #7dd3fc;
+
+  --bg-app: var(--bg-app-light);
+  --bg-surface: var(--bg-surface-light);
+  --bg-subtle: var(--bg-subtle-light);
+  --bg-hover: var(--bg-hover-light);
+  --bg-input: var(--bg-input-light);
+  --text-primary: var(--text-primary-light);
+  --text-secondary: var(--text-secondary-light);
+  --border-subtle: var(--border-subtle-light);
+  --border-input: var(--border-input-light);
+  --accent-soft: var(--accent-soft-light);
+  --accent-text: var(--accent-text-light);
+
+  --tone-success-bg: var(--tone-success-bg-light);
+  --tone-success-ink: var(--tone-success-ink-light);
+  --tone-warning-bg: var(--tone-warning-bg-light);
+  --tone-warning-ink: var(--tone-warning-ink-light);
+  --tone-danger-bg: var(--tone-danger-bg-light);
+  --tone-danger-ink: var(--tone-danger-ink-light);
+  --tone-info-bg: var(--tone-info-bg-light);
+  --tone-info-ink: var(--tone-info-ink-light);
+
+  @media (prefers-color-scheme: dark) {
+    --bg-app: var(--bg-app-dark);
+    --bg-surface: var(--bg-surface-dark);
+    --bg-subtle: var(--bg-subtle-dark);
+    --bg-hover: var(--bg-hover-dark);
+    --bg-input: var(--bg-input-dark);
+    --text-primary: var(--text-primary-dark);
+    --text-secondary: var(--text-secondary-dark);
+    --border-subtle: var(--border-subtle-dark);
+    --border-input: var(--border-input-dark);
+    --accent-soft: var(--accent-soft-dark);
+    --accent-text: var(--accent-text-dark);
+    --tone-success-bg: var(--tone-success-bg-dark);
+    --tone-success-ink: var(--tone-success-ink-dark);
+    --tone-warning-bg: var(--tone-warning-bg-dark);
+    --tone-warning-ink: var(--tone-warning-ink-dark);
+    --tone-danger-bg: var(--tone-danger-bg-dark);
+    --tone-danger-ink: var(--tone-danger-ink-dark);
+    --tone-info-bg: var(--tone-info-bg-dark);
+    --tone-info-ink: var(--tone-info-ink-dark);
+  }
+
+  @supports (color: light-dark(white, black)) {
+    --bg-app: light-dark(var(--bg-app-light), var(--bg-app-dark));
+    --bg-surface: light-dark(var(--bg-surface-light), var(--bg-surface-dark));
+    --bg-subtle: light-dark(var(--bg-subtle-light), var(--bg-subtle-dark));
+    --bg-hover: light-dark(var(--bg-hover-light), var(--bg-hover-dark));
+    --bg-input: light-dark(var(--bg-input-light), var(--bg-input-dark));
+    --text-primary: light-dark(var(--text-primary-light), var(--text-primary-dark));
+    --text-secondary: light-dark(var(--text-secondary-light), var(--text-secondary-dark));
+    --border-subtle: light-dark(var(--border-subtle-light), var(--border-subtle-dark));
+    --border-input: light-dark(var(--border-input-light), var(--border-input-dark));
+    --accent-soft: light-dark(var(--accent-soft-light), var(--accent-soft-dark));
+    --accent-text: light-dark(var(--accent-text-light), var(--accent-text-dark));
+    --tone-success-bg: light-dark(var(--tone-success-bg-light), var(--tone-success-bg-dark));
+    --tone-success-ink: light-dark(var(--tone-success-ink-light), var(--tone-success-ink-dark));
+    --tone-warning-bg: light-dark(var(--tone-warning-bg-light), var(--tone-warning-bg-dark));
+    --tone-warning-ink: light-dark(var(--tone-warning-ink-light), var(--tone-warning-ink-dark));
+    --tone-danger-bg: light-dark(var(--tone-danger-bg-light), var(--tone-danger-bg-dark));
+    --tone-danger-ink: light-dark(var(--tone-danger-ink-light), var(--tone-danger-ink-dark));
+    --tone-info-bg: light-dark(var(--tone-info-bg-light), var(--tone-info-bg-dark));
+    --tone-info-ink: light-dark(var(--tone-info-ink-light), var(--tone-info-ink-dark));
+  }
+
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+
+  &:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+  }
+
+  accent-color: #059669;
+  scrollbar-color: light-dark(#94a3b8, #475569) light-dark(#f1f5f9, #0f172a);
+}
+
+@theme inline {
+  --color-app: var(--bg-app);
+  --color-surface: var(--bg-surface);
+  --color-subtle: var(--bg-subtle);
+  --color-hover: var(--bg-hover);
+  --color-input: var(--bg-input);
+  --color-ink: var(--text-primary);
+  --color-ink-muted: var(--text-secondary);
+  --color-line: var(--border-subtle);
+  --color-line-input: var(--border-input);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-ink: var(--accent-text);
+  --color-tone-success-bg: var(--tone-success-bg);
+  --color-tone-success-ink: var(--tone-success-ink);
+  --color-tone-warning-bg: var(--tone-warning-bg);
+  --color-tone-warning-ink: var(--tone-warning-ink);
+  --color-tone-danger-bg: var(--tone-danger-bg);
+  --color-tone-danger-ink: var(--tone-danger-ink);
+  --color-tone-info-bg: var(--tone-info-bg);
+  --color-tone-info-ink: var(--tone-info-ink);
+}
+
+body {
+  margin: 0;
+  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid #059669;
+  outline-offset: 2px;
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.skip-link:focus {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 50;
+  background: #065f46;
+  color: #ffffff;
+  padding: 0.5rem 1rem;
+  border-radius: 0.5rem;
+  font-weight: 600;
+}
+
+.table-scroll-region {
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+
+.mobile-drawer {
+  inset: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.mobile-drawer::backdrop {
+  background: rgba(15, 23, 42, 0.55);
+}
+
+@property --arc-start {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@property --arc-end {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@property --progress-dash-animation {
+  syntax: "*";
+  inherits: false;
+  initial-value: , progress-dash 2.4s ease-in-out infinite;
+}
+
+progress.loading-spinner:indeterminate::-webkit-progress-bar,
+progress.loading-spinner:indeterminate::-webkit-progress-value {
+  display: none;
+  background: none;
+}
+
+progress.loading-spinner:indeterminate::-moz-progress-bar {
+  display: none;
+  background: none;
+}
+
+progress.loading-spinner:indeterminate {
+  --_from: calc(90deg + var(--arc-start, 0deg));
+  --_to: calc(90deg + var(--arc-end, 158deg));
+  --size: var(--spinner-size, 2.25rem);
+  --thickness: var(--spinner-thickness, 3px);
+  --spinner-color: #059669;
+  --track-color: var(--bg-subtle);
+  --spinner-duration: 1.4s;
+  --_used-spinner-duration: var(--spinner-duration);
+
+  display: inline-block;
+  flex-shrink: 0;
+  position: relative;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  appearance: none;
+  background: conic-gradient(
+      from var(--_from),
+      var(--spinner-color) calc(var(--_to) - var(--_from)),
+      transparent 0
+    )
+    var(--track-color);
+
+  @supports (color: light-dark(white, black)) {
+    --spinner-color: light-dark(#059669, #10b981);
+  }
+
+  @supports (background-clip: border-area) {
+    background-clip: border-area;
+    border: var(--thickness) solid transparent;
+    background-origin: border-box;
+  }
+
+  @supports not (background-clip: border-area) {
+    --clip-boundary: calc(100% - var(--thickness));
+    mask-image: radial-gradient(
+      farthest-side,
+      transparent var(--clip-boundary),
+      black var(--clip-boundary)
+    );
+    border: 0;
+  }
+
+  @media (forced-colors: active) {
+    forced-color-adjust: none;
+    --spinner-color: CanvasText;
+    --track-color: Canvas;
+  }
+
+  animation:
+    progress-spin var(--_used-spinner-duration) linear infinite
+    var(--progress-dash-animation, );
+}
+
+progress.loading-spinner.loading-spinner--current:indeterminate {
+  --spinner-color: currentColor;
+  --track-color: color-mix(in srgb, currentColor 24%, transparent);
+}
+
+@keyframes progress-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+@keyframes progress-dash {
+  from {
+    --arc-start: 0deg;
+    --arc-end: 10deg;
+  }
+  50% {
+    --arc-start: 100deg;
+    --arc-end: 345deg;
+  }
+  to {
+    --arc-start: 360deg;
+    --arc-end: 370deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  progress.loading-spinner:indeterminate {
+    --_used-spinner-duration: 6s;
+    --progress-dash-animation: ;
+    --arc-end: 158deg;
+  }
+}

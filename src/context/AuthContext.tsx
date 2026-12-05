@@ -1,0 +1,44 @@
+import { useCallback, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { AuthContext } from '@/context/useAuth';
+import { api, ensureCsrfCookie } from '@/lib/api';
+import type { User } from '@/types/api';
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
+
+  const { data: user = null, isLoading } = useQuery({
+    queryKey: ['auth-user'],
+    queryFn: async () => {
+      try {
+        const res = await api.get<{ user: User }>('/api/user');
+        return res.data.user;
+      } catch {
+        return null;
+      }
+    },
+    retry: false,
+    staleTime: 60000,
+  });
+
+  const login = useCallback(
+    async (email: string, password: string, remember = true) => {
+      await ensureCsrfCookie();
+      const res = await api.post<{ user: User }>('/api/login', { email, password, remember });
+      queryClient.setQueryData(['auth-user'], res.data.user);
+    },
+    [queryClient],
+  );
+
+  const logout = useCallback(async () => {
+    await api.post('/api/logout');
+    queryClient.setQueryData(['auth-user'], null);
+    queryClient.clear();
+  }, [queryClient]);
+
+  return (
+    <AuthContext.Provider value={{ user, loading: isLoading, login, logout }}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
