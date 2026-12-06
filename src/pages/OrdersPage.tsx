@@ -1,13 +1,20 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Printer, RefreshCw, Truck } from 'lucide-react';
+import { Download, ExternalLink, Printer, RefreshCw, Truck } from 'lucide-react';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { InlineFetchingBadge, LoadingState } from '@/components/ui/LoadingSpinner';
-import { API_BASE_URL, api } from '@/lib/api';
+import { PaginationControls } from '@/components/ui/PaginationControls';
+import { api } from '@/lib/api';
 import { formatDateTime, formatRupiah } from '@/lib/format';
+import {
+  loadOrdersViewState,
+  saveOrdersViewState,
+  type OrderStatusFilter,
+  type OrdersViewState,
+} from '@/lib/ordersViewState';
 import type { Order } from '@/types/api';
 
 const STATUS_TABS = [
@@ -19,22 +26,83 @@ const STATUS_TABS = [
   ['CANCELLED', 'Dibatalkan'],
 ] as const;
 
+const INTERNAL_STATUS_META: Record<
+  string,
+  { label: string; tone: 'neutral' | 'info' | 'warning' | 'success' | 'danger' }
+> = {
+  UNPROCESSED: { label: 'Belum Diproses', tone: 'neutral' },
+  LABEL_PRINTED: { label: 'Sudah Cetak Resi', tone: 'info' },
+  PACKED: { label: 'Sudah Dikemas', tone: 'warning' },
+  HANDED_OVER: { label: 'Diserahkan ke Kurir', tone: 'success' },
+  CANCELLED: { label: 'Batal', tone: 'danger' },
+};
+
+interface LabelPreviewState {
+  orderSn: string;
+  blobUrl: string;
+  filename: string;
+}
+
+async function extractApiErrorMessage(err: unknown, fallback: string): Promise<string> {
+  const responseData = (err as { response?: { data?: unknown } })?.response?.data;
+  if (responseData instanceof Blob) {
+    try {
+      const text = await responseData.text();
+      const parsed = JSON.parse(text) as { message?: string };
+      if (parsed?.message) return parsed.message;
+    } catch {
+      return fallback;
+    }
+  }
+  const msg = (responseData as { message?: string } | undefined)?.message;
+  return msg || fallback;
+}
+
 export function OrdersPage() {
   const queryClient = useQueryClient();
-  const [orderStatus, setOrderStatus] = useState('ALL');
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
-  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [viewState, setViewState] = useState<OrdersViewState>(loadOrdersViewState);
+  const { orderStatus, search, page } = viewState;
+  const [selectedOrderSnapshot, setSelectedOrderSnapshot] = useState<Order | null>(null);
+
+  const updateViewState = (updater: (prev: OrdersViewState) => OrdersViewState) => {
+    setViewState((prev) => {
+      const next = updater(prev);
+      saveOrdersViewState(next);
+      return next;
+    });
+  };
+  const [labelPreview, setLabelPreview] = useState<LabelPreviewState | null>(null);
+  const labelBlobUrlRef = useRef<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (labelBlobUrlRef.current) {
+        URL.revokeObjectURL(labelBlobUrlRef.current);
+      }
+    };
+  }, []);
+
+  const closeLabelPreview = () => {
+    if (labelBlobUrlRef.current) {
+      URL.revokeObjectURL(labelBlobUrlRef.current);
+      labelBlobUrlRef.current = null;
+    }
+    setLabelPreview(null);
+  };
 
   const { data, isLoading, isFetching } = useQuery({
     queryKey: ['orders', orderStatus, search, page],
     queryFn: async () => {
       const res = await api.get<{
-        orders: { data: Order[]; current_page: number; last_page: number; total: number };
+        orders: { data: Order[]; current_page: number; last_page: number; per_page: number; total: number };
         status_counts: Record<string, number>;
       }>('/api/orders', {
-        params: { order_status: orderStatus, search, page },
+        params: {
+          order_status: orderStatus,
+          search,
+          page,
+        },
       });
       return res.data;
     },
@@ -47,10 +115,10 @@ export function OrdersPage() {
     onSuccess: (res) => {
       setFeedback({ type: 'ok', text: res.message });
       void queryClient.invalidateQueries({ queryKey: ['orders'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
-    onError: (err: unknown) => {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Gagal sinkron order.';
-      setFeedback({ type: 'err', text: msg });
+    onError: async (err: unknown) => {
+      setFeedback({ type: 'err', text: await extractApiErrorMessage(err, 'Gagal sinkron order.') });
     },
   });
 
@@ -59,22 +127,51 @@ export function OrdersPage() {
     onSuccess: (res) => {
       setFeedback({ type: 'ok', text: res.message });
       void queryClient.invalidateQueries({ queryKey: ['orders'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
-    onError: (err: unknown) => {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Gagal atur pengiriman.';
-      setFeedback({ type: 'err', text: msg });
+    onError: async (err: unknown) => {
+      setFeedback({ type: 'err', text: await extractApiErrorMessage(err, 'Gagal atur pengiriman.') });
     },
   });
 
-  const updateInternal = useMutation({
-    mutationFn: async ({ id, status }: { id: number; status: string }) =>
-      (await api.patch(`/api/orders/${id}/internal-status`, { internal_fulfillment_status: status })).data,
-    onSuccess: () => {
+  const openShippingLabel = useMutation({
+    mutationFn: async (order: Order) => {
+      const res = await api.get<Blob>(`/api/orders/${order.id}/shipping-label`, {
+        responseType: 'blob',
+        headers: { Accept: 'application/pdf, application/json' },
+      });
+      return {
+        orderSn: order.shopee_order_sn,
+        blob: res.data,
+      };
+    },
+    onSuccess: ({ orderSn, blob }) => {
+      setFeedback(null);
+      const pdfBlob = blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' });
+      const blobUrl = URL.createObjectURL(pdfBlob);
+      if (labelBlobUrlRef.current) {
+        URL.revokeObjectURL(labelBlobUrlRef.current);
+      }
+      labelBlobUrlRef.current = blobUrl;
+      setLabelPreview({
+        orderSn,
+        blobUrl,
+        filename: `resi-${orderSn}.pdf`,
+      });
       void queryClient.invalidateQueries({ queryKey: ['orders'] });
+    },
+    onError: async (err: unknown) => {
+      setFeedback({
+        type: 'err',
+        text: await extractApiErrorMessage(err, 'Gagal memuat resi pengiriman.'),
+      });
     },
   });
 
   const orders = data?.orders.data ?? [];
+  const activeSelectedOrder = selectedOrderSnapshot
+    ? orders.find((item) => item.id === selectedOrderSnapshot.id) ?? selectedOrderSnapshot
+    : null;
 
   return (
     <AppLayout
@@ -109,7 +206,7 @@ export function OrdersPage() {
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filter status pesanan">
               {STATUS_TABS.map(([code, label]) => {
-                const count = code === 'ALL' ? data?.orders.total : data?.status_counts?.[code];
+                const count = data?.status_counts?.[code];
                 return (
                   <button
                     key={code}
@@ -117,8 +214,11 @@ export function OrdersPage() {
                     role="tab"
                     aria-selected={orderStatus === code}
                     onClick={() => {
-                      setOrderStatus(code);
-                      setPage(1);
+                      updateViewState((prev) => ({
+                        ...prev,
+                        orderStatus: code as OrderStatusFilter,
+                        page: 1,
+                      }));
                     }}
                     className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                       orderStatus === code
@@ -142,8 +242,12 @@ export function OrdersPage() {
                   type="search"
                   value={search}
                   onChange={(e) => {
-                    setSearch(e.target.value);
-                    setPage(1);
+                    const nextSearch = e.target.value;
+                    updateViewState((prev) => ({
+                      ...prev,
+                      search: nextSearch,
+                      page: 1,
+                    }));
                   }}
                   placeholder="Cari No. Pesanan / Resi..."
                   className="min-h-10 w-full rounded-lg border border-line-input bg-input px-3 py-1.5 text-sm text-ink"
@@ -155,6 +259,10 @@ export function OrdersPage() {
       </Card>
 
       <Card>
+        <CardHeader
+          title="Daftar Pesanan & Pengiriman Shopee"
+          subtitle="Klik nomor pesanan untuk rincian escrow dan profit per item, atau cetak resi pengiriman Shopee."
+        />
         <div tabIndex={0} role="region" aria-labelledby="orders-table-caption" className="table-scroll-region">
           {isLoading ? (
             <LoadingState label="Memuat daftar pesanan..." />
@@ -163,148 +271,149 @@ export function OrdersPage() {
               <caption id="orders-table-caption" className="visually-hidden">
                 Daftar pesanan Shopee dan rincian keuangannya
               </caption>
-              <thead className="border-b border-line bg-subtle text-xs uppercase text-ink-muted">
+              <thead className="border-b border-line bg-subtle text-center text-xs uppercase text-ink-muted">
                 <tr>
-                  <th scope="col" className="px-4 py-3">Pesanan &amp; Item</th>
-                  <th scope="col" className="px-4 py-3">Status Shopee</th>
-                  <th scope="col" className="px-4 py-3">Status Gudang</th>
-                  <th scope="col" className="px-4 py-3 text-right">Omzet / Escrow</th>
-                  <th scope="col" className="px-4 py-3 text-right">Laba Kotor</th>
-                  <th scope="col" className="px-4 py-3 text-right">Aksi</th>
+                  <th scope="col" className="px-4 py-3 text-center">Pesanan &amp; Item</th>
+                  <th scope="col" className="px-4 py-3 text-center">Status Shopee</th>
+                  <th scope="col" className="px-4 py-3 text-center">Status Gudang</th>
+                  <th scope="col" className="px-4 py-3 text-center">Omzet / Escrow</th>
+                  <th scope="col" className="px-4 py-3 text-center">Laba Kotor</th>
+                  <th scope="col" className="px-4 py-3 text-center">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {orders.map((order) => (
-                  <tr key={order.id} className="hover:bg-hover">
-                    <th scope="row" className="px-4 py-3 font-medium text-ink">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedOrder(order)}
-                        className="font-semibold text-emerald-600 hover:underline"
-                      >
-                        {order.shopee_order_sn}
-                      </button>
-                      <div className="mt-0.5 text-xs font-normal text-ink-muted">
-                        {formatDateTime(order.order_created_at)} • {order.shipping_carrier || 'Kurir -'}
-                        {order.tracking_number ? ` • Resi: ${order.tracking_number}` : ''}
-                      </div>
-                      <div className="mt-1 text-xs font-normal text-ink-muted">
-                        {order.items.map((i) => `${i.item_name_snapshot} (${i.quantity}x)`).join(', ')}
-                      </div>
-                    </th>
-                    <td className="px-4 py-3">
-                      <Badge
-                        tone={
-                          order.order_status === 'COMPLETED'
-                            ? 'success'
-                            : order.order_status === 'CANCELLED'
-                              ? 'danger'
-                              : order.order_status === 'READY_TO_SHIP'
-                                ? 'warning'
-                                : 'info'
-                        }
-                      >
-                        {order.order_status}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3">
-                      <select
-                        aria-label={`Status gudang ${order.shopee_order_sn}`}
-                        value={order.internal_fulfillment_status}
-                        onChange={(e) => updateInternal.mutate({ id: order.id, status: e.target.value })}
-                        className="min-h-9 rounded-md border border-line-input bg-input px-2 text-xs text-ink"
-                      >
-                        <option value="UNPROCESSED">Belum Diproses</option>
-                        <option value="LABEL_PRINTED">Sudah Cetak Resi</option>
-                        <option value="PACKED">Sudah Dikemas</option>
-                        <option value="HANDED_OVER">Diserahkan ke Kurir</option>
-                        <option value="CANCELLED">Batal</option>
-                      </select>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="font-medium text-ink">{formatRupiah(order.total_amount)}</div>
-                      {order.financial && (
-                        <div className="text-xs text-ink-muted">
-                          Escrow: {formatRupiah(order.financial.escrow_amount)}{' '}
-                          {order.financial.is_estimated ? '(Est)' : '(Riil)'}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-right font-semibold">
-                      {order.financial ? (
-                        <span className={order.financial.gross_profit >= 0 ? 'text-tone-success-ink' : 'text-tone-danger-ink'}>
-                          {formatRupiah(order.financial.gross_profit)}
-                        </span>
-                      ) : (
-                        '-'
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        {order.order_status === 'READY_TO_SHIP' && (
-                          <Button
-                            variant="primary"
-                            loading={shipOrder.isPending}
-                            onClick={() => shipOrder.mutate(order.id)}
-                            className="min-h-8 px-2.5 py-1 text-xs"
-                          >
-                            {!shipOrder.isPending && <Truck className="h-3.5 w-3.5" aria-hidden="true" />}
-                            <span>Atur Kirim</span>
-                          </Button>
-                        )}
-                        <a
-                          href={`${API_BASE_URL}/api/orders/${order.id}/shipping-label`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-line-input bg-surface px-2.5 py-1 text-xs font-medium text-ink hover:bg-hover"
-                        >
-                          <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Resi</span>
-                        </a>
-                      </div>
+                {orders.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-8 text-center text-sm text-ink-muted">
+                      Tidak ada pesanan yang cocok dengan filter saat ini.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  orders.map((order) => {
+                    const isShippingRow = shipOrder.isPending && shipOrder.variables === order.id;
+                    const isPrintingRow = openShippingLabel.isPending && openShippingLabel.variables?.id === order.id;
+                    const internalMeta = INTERNAL_STATUS_META[order.internal_fulfillment_status] ?? {
+                      label: order.internal_fulfillment_status,
+                      tone: 'neutral' as const,
+                    };
+
+                    return (
+                      <tr key={order.id} className="hover:bg-hover">
+                        <th scope="row" className="px-4 py-3 text-left font-medium text-ink">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedOrderSnapshot(order)}
+                            className="font-semibold text-emerald-600 hover:underline"
+                          >
+                            {order.shopee_order_sn}
+                          </button>
+                          <div className="mt-0.5 text-xs font-normal text-ink-muted">
+                            {formatDateTime(order.order_created_at)} • {order.shipping_carrier || 'Kurir -'}
+                            {order.tracking_number ? ` • Resi: ${order.tracking_number}` : ''}
+                          </div>
+                          <div className="mt-1 text-xs font-normal text-ink-muted">
+                            {order.items.map((i) => `${i.item_name_snapshot} (${i.quantity}x)`).join(', ')}
+                          </div>
+                        </th>
+                        <td className="px-4 py-3 text-center">
+                          <Badge
+                            tone={
+                              order.order_status === 'COMPLETED'
+                                ? 'success'
+                                : order.order_status === 'CANCELLED'
+                                  ? 'danger'
+                                  : order.order_status === 'READY_TO_SHIP'
+                                    ? 'warning'
+                                    : 'info'
+                            }
+                          >
+                            {order.order_status}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <Badge tone={internalMeta.tone}>{internalMeta.label}</Badge>
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <div className="font-medium text-ink">{formatRupiah(order.total_amount)}</div>
+                          {order.financial && (
+                            <div className="text-xs text-ink-muted">
+                              Escrow: {formatRupiah(order.financial.escrow_amount)}{' '}
+                              {order.financial.is_estimated ? '(Est)' : '(Riil)'}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-center font-semibold">
+                          {order.financial ? (
+                            <span className={order.financial.gross_profit >= 0 ? 'text-tone-success-ink' : 'text-tone-danger-ink'}>
+                              {formatRupiah(order.financial.gross_profit)}
+                            </span>
+                          ) : (
+                            '-'
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          {order.order_status === 'CANCELLED' ? (
+                            <span className="text-xs text-ink-muted">-</span>
+                          ) : (
+                            <div className="inline-flex items-center justify-center gap-1.5">
+                              {order.order_status === 'READY_TO_SHIP' && (
+                                <Button
+                                  variant="primary"
+                                  loading={isShippingRow}
+                                  disabled={isShippingRow}
+                                  onClick={() => shipOrder.mutate(order.id)}
+                                  className="min-h-8 px-2.5 py-1 text-xs"
+                                >
+                                  {!isShippingRow && <Truck className="h-3.5 w-3.5" aria-hidden="true" />}
+                                  <span>Atur Kirim</span>
+                                </Button>
+                              )}
+                              <Button
+                                variant="outline"
+                                loading={isPrintingRow}
+                                disabled={isPrintingRow}
+                                onClick={() => openShippingLabel.mutate(order)}
+                                className="min-h-8 px-2.5 py-1 text-xs"
+                              >
+                                {!isPrintingRow && <Printer className="h-3.5 w-3.5" aria-hidden="true" />}
+                                <span>Resi</span>
+                              </Button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           )}
         </div>
 
-        {data && data.orders.last_page > 1 && (
-          <div className="flex items-center justify-between border-t border-line px-4 py-3 text-xs text-ink-muted">
-            <span>
-              Halaman {data.orders.current_page} dari {data.orders.last_page} ({data.orders.total} pesanan)
-            </span>
-            <div className="flex gap-2">
-              <Button variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="min-h-8 px-3 py-1 text-xs">
-                Sebelumnya
-              </Button>
-              <Button
-                variant="outline"
-                disabled={page >= data.orders.last_page}
-                onClick={() => setPage((p) => p + 1)}
-                className="min-h-8 px-3 py-1 text-xs"
-              >
-                Berikutnya
-              </Button>
-            </div>
-          </div>
+        {data?.orders && (
+          <PaginationControls
+            currentPage={data.orders.current_page}
+            lastPage={data.orders.last_page}
+            total={data.orders.total}
+            itemLabel="pesanan"
+            onPageChange={(nextPage) => updateViewState((prev) => ({ ...prev, page: nextPage }))}
+          />
         )}
       </Card>
 
-      {selectedOrder && (
+      {activeSelectedOrder && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={`Detail Pesanan ${selectedOrder.shopee_order_sn}`}
+          aria-label={`Detail Pesanan ${activeSelectedOrder.shopee_order_sn}`}
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
         >
           <Card className="max-h-[90vh] w-full max-w-xl overflow-auto">
             <CardHeader
-              title={`Detail Pesanan ${selectedOrder.shopee_order_sn}`}
-              subtitle={`Status: ${selectedOrder.order_status} • Kurir: ${selectedOrder.shipping_carrier || '-'}`}
+              title={`Detail Pesanan ${activeSelectedOrder.shopee_order_sn}`}
+              subtitle={`Status: ${activeSelectedOrder.order_status} • Kurir: ${activeSelectedOrder.shipping_carrier || '-'}`}
               action={
-                <Button variant="outline" onClick={() => setSelectedOrder(null)} className="min-h-8 px-3 py-1 text-xs">
+                <Button variant="outline" onClick={() => setSelectedOrderSnapshot(null)} className="min-h-8 px-3 py-1 text-xs">
                   Tutup
                 </Button>
               }
@@ -313,7 +422,7 @@ export function OrdersPage() {
               <div>
                 <h3 className="mb-2 font-semibold text-ink">Item Terjual</h3>
                 <ul className="divide-y divide-line rounded-lg border border-line">
-                  {selectedOrder.items.map((item) => (
+                  {activeSelectedOrder.items.map((item) => (
                     <li key={item.id} className="flex justify-between gap-3 p-3">
                       <div>
                         <p className="font-medium text-ink">{item.item_name_snapshot}</p>
@@ -328,49 +437,126 @@ export function OrdersPage() {
                 </ul>
               </div>
 
-              {selectedOrder.financial && (
+              {activeSelectedOrder.financial && (
                 <div>
                   <h3 className="mb-2 font-semibold text-ink">
-                    Rincian Escrow &amp; Profit ({selectedOrder.financial.is_estimated ? 'Estimasi' : 'Realisasi Shopee'})
+                    Rincian Escrow &amp; Profit ({activeSelectedOrder.financial.is_estimated ? 'Estimasi' : 'Realisasi Shopee'})
                   </h3>
                   <dl className="divide-y divide-line rounded-lg border border-line px-3">
                     <div className="flex justify-between py-2">
                       <dt className="text-ink-muted">Penjualan Kotor Seller</dt>
-                      <dd>{formatRupiah(selectedOrder.financial.seller_gross_sales)}</dd>
+                      <dd>{formatRupiah(activeSelectedOrder.financial.seller_gross_sales)}</dd>
                     </div>
                     <div className="flex justify-between py-2">
                       <dt className="text-ink-muted">Komisi Marketplace</dt>
-                      <dd className="text-tone-danger-ink">-{formatRupiah(selectedOrder.financial.commission_fee)}</dd>
+                      <dd className="text-tone-danger-ink">-{formatRupiah(activeSelectedOrder.financial.commission_fee)}</dd>
                     </div>
                     <div className="flex justify-between py-2">
                       <dt className="text-ink-muted">Biaya Layanan Program</dt>
-                      <dd className="text-tone-danger-ink">-{formatRupiah(selectedOrder.financial.service_fee)}</dd>
+                      <dd className="text-tone-danger-ink">-{formatRupiah(activeSelectedOrder.financial.service_fee)}</dd>
                     </div>
                     <div className="flex justify-between py-2">
                       <dt className="text-ink-muted">Biaya Transaksi</dt>
-                      <dd className="text-tone-danger-ink">-{formatRupiah(selectedOrder.financial.seller_transaction_fee)}</dd>
+                      <dd className="text-tone-danger-ink">-{formatRupiah(activeSelectedOrder.financial.seller_transaction_fee)}</dd>
                     </div>
                     <div className="flex justify-between py-2">
                       <dt className="text-ink-muted">Biaya Campaign / Tetap &amp; Voucher</dt>
                       <dd className="text-tone-danger-ink">
-                        -{formatRupiah(selectedOrder.financial.campaign_fee + selectedOrder.financial.voucher_from_seller)}
+                        -{formatRupiah(activeSelectedOrder.financial.campaign_fee + activeSelectedOrder.financial.voucher_from_seller)}
                       </dd>
                     </div>
+                    {activeSelectedOrder.financial.seller_coin_cash_back > 0 && (
+                      <div className="flex justify-between py-2">
+                        <dt className="text-ink-muted">Cashback Koin Penjual</dt>
+                        <dd className="text-tone-danger-ink">
+                          -{formatRupiah(activeSelectedOrder.financial.seller_coin_cash_back)}
+                        </dd>
+                      </div>
+                    )}
+                    {(() => {
+                      const fin = activeSelectedOrder.financial;
+                      const knownDeductions =
+                        fin.commission_fee +
+                        fin.service_fee +
+                        fin.seller_transaction_fee +
+                        fin.campaign_fee +
+                        fin.voucher_from_seller +
+                        fin.seller_coin_cash_back;
+                      const otherAdjustment = Math.round(fin.implicit_total_deduction - knownDeductions);
+                      if (Math.abs(otherAdjustment) < 1) return null;
+
+                      return (
+                        <div className="flex justify-between py-2">
+                          <dt className="text-ink-muted">Potongan / Penyesuaian Lainnya</dt>
+                          <dd className={otherAdjustment > 0 ? 'text-tone-danger-ink' : 'text-tone-success-ink'}>
+                            {otherAdjustment > 0
+                              ? `-${formatRupiah(otherAdjustment)}`
+                              : `+${formatRupiah(Math.abs(otherAdjustment))}`}
+                          </dd>
+                        </div>
+                      );
+                    })()}
                     <div className="flex justify-between py-2 font-semibold">
                       <dt>Total Dana Escrow Masuk</dt>
-                      <dd>{formatRupiah(selectedOrder.financial.escrow_amount)}</dd>
+                      <dd>{formatRupiah(activeSelectedOrder.financial.escrow_amount)}</dd>
                     </div>
                     <div className="flex justify-between py-2">
                       <dt className="text-ink-muted">Total HPP (Snapshot Saat Order)</dt>
-                      <dd>-{formatRupiah(selectedOrder.financial.total_hpp)}</dd>
+                      <dd>-{formatRupiah(activeSelectedOrder.financial.total_hpp)}</dd>
                     </div>
                     <div className="flex justify-between py-2.5 text-base font-bold text-tone-success-ink">
                       <dt>Laba Kotor Pesanan</dt>
-                      <dd>{formatRupiah(selectedOrder.financial.gross_profit)}</dd>
+                      <dd>{formatRupiah(activeSelectedOrder.financial.gross_profit)}</dd>
                     </div>
                   </dl>
                 </div>
               )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {labelPreview && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Preview Resi ${labelPreview.orderSn}`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+        >
+          <Card className="max-h-[92vh] w-full max-w-2xl overflow-hidden">
+            <CardHeader
+              title={`Resi Pengiriman — ${labelPreview.orderSn}`}
+              action={
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={labelPreview.blobUrl}
+                    download={labelPreview.filename}
+                    className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line-input bg-surface px-3 py-1 text-xs font-medium text-ink hover:bg-hover"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Unduh PDF</span>
+                  </a>
+                  <a
+                    href={labelPreview.blobUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line-input bg-surface px-3 py-1 text-xs font-medium text-ink hover:bg-hover"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Buka Tab Baru</span>
+                  </a>
+                  <Button variant="outline" onClick={closeLabelPreview} className="min-h-8 px-3 py-1 text-xs">
+                    Tutup
+                  </Button>
+                </div>
+              }
+            />
+            <CardContent className="p-3">
+              <iframe
+                title={`Preview PDF Resi ${labelPreview.orderSn}`}
+                src={labelPreview.blobUrl}
+                className="h-[72vh] w-full rounded-lg border border-line bg-white"
+              />
             </CardContent>
           </Card>
         </div>
