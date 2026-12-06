@@ -58,6 +58,7 @@ function FeeConfigForm({
       onSaved(res.message);
       void queryClient.invalidateQueries({ queryKey: ['fee-configs'] });
       void queryClient.invalidateQueries({ queryKey: ['pricing-calculator'] });
+      void queryClient.invalidateQueries({ queryKey: ['analytics-strategy'] });
     },
   });
 
@@ -117,6 +118,7 @@ export function SettingsPage() {
     onSuccess: (res) => {
       setFeedback(res.message);
       void queryClient.invalidateQueries({ queryKey: ['fee-configs'] });
+      void queryClient.invalidateQueries({ queryKey: ['analytics-strategy'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });

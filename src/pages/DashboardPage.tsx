@@ -38,6 +38,7 @@ export function DashboardPage() {
       setStatusMessage(res.message);
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       void queryClient.invalidateQueries({ queryKey: ['fee-configs'] });
+      void queryClient.invalidateQueries({ queryKey: ['analytics-strategy'] });
     },
   });
 

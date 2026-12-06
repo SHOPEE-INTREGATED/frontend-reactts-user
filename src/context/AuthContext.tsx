@@ -6,6 +6,7 @@ import { clearAllCalculatorDrafts } from '@/lib/calculatorDrafts';
 import { clearOrdersViewState } from '@/lib/ordersViewState';
 import { clearPricingViewState } from '@/lib/pricingViewState';
 import { clearProductsViewState } from '@/lib/productsViewState';
+import { clearStrategyViewState } from '@/lib/strategyViewState';
 import type { User } from '@/types/api';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -17,6 +18,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearProductsViewState();
       clearPricingViewState();
       clearOrdersViewState();
+      clearStrategyViewState();
       queryClient.setQueryData(['auth-user'], null);
       queryClient.removeQueries({
         predicate: (query) => query.queryKey[0] !== 'auth-user',
@@ -57,6 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearProductsViewState();
     clearPricingViewState();
     clearOrdersViewState();
+    clearStrategyViewState();
     queryClient.setQueryData(['auth-user'], null);
     queryClient.clear();
   }, [queryClient]);

@@ -1,5 +1,6 @@
 import { createDefaultPeriodState, type PeriodFilterState } from '@/lib/period';
 import {
+  parsePeriodFilterState,
   parsePositiveIntPage,
   parseProductStatusFilter,
   readSessionJson,
@@ -22,7 +23,6 @@ export interface ProductsViewState {
 }
 
 const STORAGE_KEY = 'gf_products_view_state_v1';
-const VALID_PRESETS = new Set(['7', '30', '90', 'custom']);
 
 function parseNumericKeyStringMap(raw: unknown): Record<number, string> {
   const result: Record<number, string> = {};
@@ -55,21 +55,11 @@ export function loadProductsViewState(): ProductsViewState {
   const parsed = readSessionJson<Partial<ProductsViewState>>(STORAGE_KEY);
   if (!parsed) return defaults;
 
-  const rawPeriod = parsed.period;
-  const period: PeriodFilterState =
-    rawPeriod &&
-    typeof rawPeriod === 'object' &&
-    VALID_PRESETS.has(rawPeriod.preset) &&
-    typeof rawPeriod.from === 'string' &&
-    typeof rawPeriod.to === 'string'
-      ? { preset: rawPeriod.preset, from: rawPeriod.from, to: rawPeriod.to }
-      : defaults.period;
-
   return {
     search: typeof parsed.search === 'string' ? parsed.search : defaults.search,
     statusFilter: parseProductStatusFilter(parsed.statusFilter, defaults.statusFilter),
     sort: parsed.sort === 'desc' ? 'desc' : 'asc',
-    period,
+    period: parsePeriodFilterState(parsed.period, '30'),
     page: parsePositiveIntPage(parsed.page, defaults.page),
     editingPrices: parseNumericKeyStringMap(parsed.editingPrices),
     editingStocks: parseNumericKeyStringMap(parsed.editingStocks),

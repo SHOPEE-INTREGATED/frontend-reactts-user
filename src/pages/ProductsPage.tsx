@@ -110,7 +110,7 @@ export function ProductsPage() {
     void queryClient.invalidateQueries({ queryKey: ['products'] });
     void queryClient.invalidateQueries({ queryKey: ['pricing-calculator'] });
     void queryClient.invalidateQueries({ queryKey: ['pricing-calculator-table'] });
-    void queryClient.invalidateQueries({ queryKey: ['strategy-analytics'] });
+    void queryClient.invalidateQueries({ queryKey: ['analytics-strategy'] });
     void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
   };
 

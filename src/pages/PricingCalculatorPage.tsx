@@ -169,13 +169,19 @@ export function PricingCalculatorPage() {
     },
   });
 
+  const invalidateCatalogAndAnalytics = () => {
+    void queryClient.invalidateQueries({ queryKey: ['products'] });
+    void queryClient.invalidateQueries({ queryKey: ['pricing-calculator'] });
+    void queryClient.invalidateQueries({ queryKey: ['pricing-calculator-table'] });
+    void queryClient.invalidateQueries({ queryKey: ['analytics-strategy'] });
+    void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+  };
+
   const syncProducts = useMutation({
     mutationFn: async () => (await api.post<{ message: string }>('/api/products/sync')).data,
     onSuccess: (res) => {
       setApplyFeedback({ type: 'ok', text: res.message });
-      void queryClient.invalidateQueries({ queryKey: ['pricing-calculator'] });
-      void queryClient.invalidateQueries({ queryKey: ['pricing-calculator-table'] });
-      void queryClient.invalidateQueries({ queryKey: ['products'] });
+      invalidateCatalogAndAnalytics();
     },
     onError: (err: unknown) => {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Gagal sinkron produk dari Shopee.';
@@ -213,9 +219,7 @@ export function PricingCalculatorPage() {
         });
       }
 
-      void queryClient.invalidateQueries({ queryKey: ['pricing-calculator'] });
-      void queryClient.invalidateQueries({ queryKey: ['pricing-calculator-table'] });
-      void queryClient.invalidateQueries({ queryKey: ['products'] });
+      invalidateCatalogAndAnalytics();
     },
     onError: (err: unknown) => {
       const msg =
@@ -257,11 +261,7 @@ export function PricingCalculatorPage() {
         feeSignature: JSON.stringify(res.variant.shopee_fee_schema ?? null),
         nonce: (submittedCalc?.nonce ?? 0) + 1,
       });
-      void queryClient.invalidateQueries({ queryKey: ['products'] });
-      void queryClient.invalidateQueries({ queryKey: ['pricing-calculator'] });
-      void queryClient.invalidateQueries({ queryKey: ['pricing-calculator-table'] });
-      void queryClient.invalidateQueries({ queryKey: ['strategy-analytics'] });
-      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      invalidateCatalogAndAnalytics();
     },
     onError: (err: unknown) => {
       const msg =

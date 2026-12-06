@@ -115,6 +115,7 @@ export function OrdersPage() {
     onSuccess: (res) => {
       setFeedback({ type: 'ok', text: res.message });
       void queryClient.invalidateQueries({ queryKey: ['orders'] });
+      void queryClient.invalidateQueries({ queryKey: ['analytics-strategy'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
     onError: async (err: unknown) => {
@@ -127,6 +128,7 @@ export function OrdersPage() {
     onSuccess: (res) => {
       setFeedback({ type: 'ok', text: res.message });
       void queryClient.invalidateQueries({ queryKey: ['orders'] });
+      void queryClient.invalidateQueries({ queryKey: ['analytics-strategy'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
     onError: async (err: unknown) => {
