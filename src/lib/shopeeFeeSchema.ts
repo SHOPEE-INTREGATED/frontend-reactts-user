@@ -35,8 +35,17 @@ export function createEmptyFeeSchemaDraft(): FeeSchemaDraft {
   };
 }
 
-/** Convert an API ShopFeeConfig record into an editable form draft. */
-export function feeConfigToDraft(config?: ShopFeeConfig | null): FeeSchemaDraft {
+export interface ShopeeFeeSchemaSnapshot {
+  commission_rate: number;
+  service_fee_rate: number;
+  transaction_fee_rate?: number;
+  ads_buffer_rate?: number;
+  fixed_fee_per_order: number;
+  program_fees?: ProgramFeeItem[];
+}
+
+/** Convert an API ShopFeeConfig or per-variant schema record into an editable form draft. */
+export function feeConfigToDraft(config?: ShopFeeConfig | ShopeeFeeSchemaSnapshot | null): FeeSchemaDraft {
   if (!config) {
     return createEmptyFeeSchemaDraft();
   }
@@ -69,11 +78,11 @@ export function computeDraftTotals(draft: FeeSchemaDraft): {
   const adminPercent = Math.max(0, Number(draft.commissionRate || 0));
   const fixedTotal = Math.max(0, Number(draft.fixedFeePerOrder || 0));
   const activePrograms = draft.programFees
-    .filter((item) => item.enabled)
     .map((item) => ({
       label: item.label,
       rate: Math.max(0, Number(item.rate || 0)),
-    }));
+    }))
+    .filter((item) => item.rate > 0);
 
   const programSum = activePrograms.reduce((acc, item) => acc + item.rate, 0);
 
@@ -91,11 +100,26 @@ export function draftToFeePayload(draft: FeeSchemaDraft, config?: ShopFeeConfig 
     is_default: true,
     commission_rate: Math.max(0, Number(draft.commissionRate || 0)),
     fixed_fee_per_order: Math.max(0, Number(draft.fixedFeePerOrder || 0)),
-    program_fees: draft.programFees.map((item) => ({
-      key: item.key,
-      label: item.label,
-      enabled: item.enabled,
-      rate: item.enabled ? Math.max(0, Number(item.rate || 0)) : 0,
-    })),
+    program_fees: draft.programFees.map((item) => {
+      const rate = Math.max(0, Number(item.rate || 0));
+      return {
+        key: item.key,
+        label: item.label,
+        enabled: rate > 0,
+        rate,
+      };
+    }),
   };
+}
+
+/** Return true if any fee rate or fixed order fee in a schema is greater than 0. */
+export function hasNonZeroFeeSchema(config?: ShopFeeConfig | ShopeeFeeSchemaSnapshot | null): boolean {
+  if (!config) return false;
+  const { percentTotal, fixedTotal } = computeDraftTotals(feeConfigToDraft(config));
+  return (
+    percentTotal > 0 ||
+    fixedTotal > 0 ||
+    Number(config.service_fee_rate || 0) > 0 ||
+    Number(config.transaction_fee_rate || 0) > 0
+  );
 }

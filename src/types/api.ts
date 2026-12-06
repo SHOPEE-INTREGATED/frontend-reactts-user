@@ -122,6 +122,14 @@ export interface ProductVariant {
   hpp_amount: number;
   packaging_cost: number;
   target_margin_percent: number;
+  shopee_fee_schema?: {
+    commission_rate: number;
+    service_fee_rate: number;
+    transaction_fee_rate?: number;
+    ads_buffer_rate?: number;
+    fixed_fee_per_order: number;
+    program_fees?: ProgramFeeItem[];
+  } | null;
   hpp_histories?: HppHistory[];
   product?: {
     id: number;

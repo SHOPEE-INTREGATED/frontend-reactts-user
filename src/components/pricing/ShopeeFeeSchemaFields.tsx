@@ -12,22 +12,12 @@ export function ShopeeFeeSchemaFields({
 }) {
   const totals = computeDraftTotals(draft);
 
-  const toggleProgram = (key: string, checked: boolean) => {
-    onChange({
-      ...draft,
-      programFees: draft.programFees.map((item) =>
-        item.key === key
-          ? { ...item, enabled: checked, rate: checked ? item.rate : '0' }
-          : item,
-      ),
-    });
-  };
-
   const updateProgramRate = (key: string, rate: string) => {
+    const numeric = Math.max(0, Number(rate || 0));
     onChange({
       ...draft,
       programFees: draft.programFees.map((item) =>
-        item.key === key ? { ...item, enabled: true, rate } : item,
+        item.key === key ? { ...item, enabled: numeric > 0, rate } : item,
       ),
     });
   };
@@ -75,36 +65,30 @@ export function ShopeeFeeSchemaFields({
           B. Biaya Program &amp; Layanan Opsional
         </h3>
         <div className="space-y-2">
-          {draft.programFees.map((item, idx) => (
-            <div
-              key={item.key}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-subtle px-3 py-2"
-            >
-              <label className="flex flex-1 cursor-pointer items-center gap-2.5 text-sm text-ink">
-                <input
-                  type="checkbox"
-                  checked={item.enabled}
-                  onChange={(e) => toggleProgram(item.key, e.target.checked)}
-                  className="h-4 w-4 rounded border-line-input accent-emerald-600"
-                />
-                <span>
+          {draft.programFees.map((item, idx) => {
+            const inputId = `${idPrefix}-${item.key}`;
+            return (
+              <div
+                key={item.key}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-subtle px-3 py-2"
+              >
+                <label htmlFor={inputId} className="flex-1 text-sm text-ink">
                   {idx + 1}. {item.label}
-                </span>
-              </label>
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  aria-label={`Persentase ${item.label}`}
-                  disabled={!item.enabled}
-                  value={item.rate}
-                  onChange={(e) => updateProgramRate(item.key, e.target.value)}
-                  className="min-h-9 w-20 rounded-md border border-line-input bg-input px-2.5 text-right text-sm text-ink disabled:bg-app disabled:text-ink-muted"
-                />
-                <span className="text-xs font-medium text-ink-muted">%</span>
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    id={inputId}
+                    type="text"
+                    inputMode="decimal"
+                    value={item.rate}
+                    onChange={(e) => updateProgramRate(item.key, e.target.value)}
+                    className="min-h-9 w-24 rounded-md border border-line-input bg-input px-2.5 text-right text-sm text-ink"
+                  />
+                  <span className="text-xs font-medium text-ink-muted">%</span>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 

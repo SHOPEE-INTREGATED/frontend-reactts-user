@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { InlineFetchingBadge, LoadingState } from '@/components/ui/LoadingSpinner';
 import { api } from '@/lib/api';
+import { clearCalculatorDraftForVariant } from '@/lib/calculatorDrafts';
 import { formatDate, formatRupiah } from '@/lib/format';
 import {
   buildPeriodApiParams,
@@ -70,7 +71,8 @@ export function ProductsPage() {
   const saveHpp = useMutation({
     mutationFn: async ({ id, payload }: { id: number; payload: Record<string, string | number> }) =>
       (await api.patch<{ message: string }>(`/api/variants/${id}/hpp`, payload)).data,
-    onSuccess: (res) => {
+    onSuccess: (res, variables) => {
+      clearCalculatorDraftForVariant(String(variables.id));
       setFeedback({ type: 'ok', text: res.message });
       setEditingVariant(null);
       void queryClient.invalidateQueries({ queryKey: ['products'] });

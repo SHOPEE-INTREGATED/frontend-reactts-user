@@ -1,11 +1,26 @@
-import { useCallback, type ReactNode } from 'react';
+import { useCallback, useEffect, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthContext } from '@/context/useAuth';
-import { api, ensureCsrfCookie } from '@/lib/api';
+import { api, ensureCsrfCookie, setUnauthorizedHandler } from '@/lib/api';
+import { clearAllCalculatorDrafts } from '@/lib/calculatorDrafts';
 import type { User } from '@/types/api';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      clearAllCalculatorDrafts();
+      queryClient.setQueryData(['auth-user'], null);
+      queryClient.removeQueries({
+        predicate: (query) => query.queryKey[0] !== 'auth-user',
+      });
+    });
+
+    return () => {
+      setUnauthorizedHandler(null);
+    };
+  }, [queryClient]);
 
   const { data: user = null, isLoading } = useQuery({
     queryKey: ['auth-user'],
@@ -32,6 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await api.post('/api/logout');
+    clearAllCalculatorDrafts();
     queryClient.setQueryData(['auth-user'], null);
     queryClient.clear();
   }, [queryClient]);

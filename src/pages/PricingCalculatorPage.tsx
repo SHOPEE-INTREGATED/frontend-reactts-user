@@ -1,23 +1,32 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { ShopeeFeeSchemaFields } from '@/components/pricing/ShopeeFeeSchemaFields';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { InlineFetchingBadge, LoadingState } from '@/components/ui/LoadingSpinner';
 import { api } from '@/lib/api';
+import {
+  loadCalculatorDrafts,
+  saveCalculatorDraft,
+  type CalculatorDraftInputs,
+} from '@/lib/calculatorDrafts';
 import { formatRupiah } from '@/lib/format';
 import { getProductStatusMeta } from '@/lib/productStatus';
 import {
-  computeDraftTotals,
   createEmptyFeeSchemaDraft,
   draftToFeePayload,
   feeConfigToDraft,
+  hasNonZeroFeeSchema,
   type FeeSchemaDraft,
 } from '@/lib/shopeeFeeSchema';
 import type { ProductVariant, ShopFeeConfig } from '@/types/api';
+
+interface PricingCalculatorData {
+  fee_configs: ShopFeeConfig[];
+  variants: ProductVariant[];
+}
 
 interface CalculationResult {
   fee_config: ShopFeeConfig;
@@ -43,19 +52,19 @@ interface CalculationResult {
   };
 }
 
-interface DraftInputs {
-  variantId: string;
-  hppAmount: string;
-  packagingCost: string;
-  targetPercent: string;
-}
-
-interface CalcSnapshot extends DraftInputs {
-  feeConfigId: string;
+interface CalcSnapshot extends CalculatorDraftInputs {
+  feeSignature: string;
   nonce: number;
 }
 
-function buildDefaultDraft(variant: ProductVariant): DraftInputs {
+const ZERO_DRAFT: CalculatorDraftInputs = {
+  variantId: '',
+  hppAmount: '0',
+  packagingCost: '0',
+  targetPercent: '0',
+};
+
+function buildVariantDraft(variant: ProductVariant): CalculatorDraftInputs {
   return {
     variantId: String(variant.id),
     hppAmount: String(variant.hpp_amount),
@@ -67,82 +76,89 @@ function buildDefaultDraft(variant: ProductVariant): DraftInputs {
 export function PricingCalculatorPage() {
   const queryClient = useQueryClient();
   const [selectedVariantId, setSelectedVariantId] = useState<string>('');
-  const [draft, setDraft] = useState<DraftInputs | null>(null);
+  const [draft, setDraft] = useState<CalculatorDraftInputs>(ZERO_DRAFT);
+  const [draftsByVariantId, setDraftsByVariantId] = useState<Record<string, CalculatorDraftInputs>>(loadCalculatorDrafts);
   const [submittedCalc, setSubmittedCalc] = useState<CalcSnapshot | null>(null);
   const [applyFeedback, setApplyFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [feeModalOpen, setFeeModalOpen] = useState(false);
+  const [zeroFeeConfirmOpen, setZeroFeeConfirmOpen] = useState(false);
   const [feeDraft, setFeeDraft] = useState<FeeSchemaDraft>(createEmptyFeeSchemaDraft);
 
   const { data, isLoading } = useQuery({
     queryKey: ['pricing-calculator'],
-    queryFn: async () =>
-      (await api.get<{ fee_configs: ShopFeeConfig[]; variants: ProductVariant[] }>('/api/pricing-calculator')).data,
+    queryFn: async () => (await api.get<PricingCalculatorData>('/api/pricing-calculator')).data,
   });
 
   const variants = data?.variants ?? [];
-  const selectedVariant = variants.find((item) => String(item.id) === selectedVariantId) ?? variants[0];
-  const effectiveVariantId = selectedVariant ? String(selectedVariant.id) : '';
+  const selectedVariant = selectedVariantId
+    ? variants.find((item) => String(item.id) === selectedVariantId)
+    : undefined;
 
-  const defaultFeeConfig = data?.fee_configs.find((c) => c.is_default) ?? data?.fee_configs[0];
-  const effectiveFeeConfigId = defaultFeeConfig ? String(defaultFeeConfig.id) : '';
-
-  const activeDraft: DraftInputs | null =
-    selectedVariant && draft?.variantId === effectiveVariantId
-      ? draft
-      : selectedVariant
-        ? buildDefaultDraft(selectedVariant)
-        : null;
-
-  const activeCalcInput: CalcSnapshot | null =
-    selectedVariant && effectiveFeeConfigId
-      ? submittedCalc && submittedCalc.variantId === effectiveVariantId
-        ? submittedCalc
-        : {
-            ...buildDefaultDraft(selectedVariant),
-            feeConfigId: effectiveFeeConfigId,
-            nonce: 0,
-          }
-      : null;
+  const currentFeeSignature = JSON.stringify(selectedVariant?.shopee_fee_schema ?? null);
 
   const isDirty = Boolean(
-    activeDraft &&
-      activeCalcInput &&
-      (activeDraft.hppAmount !== activeCalcInput.hppAmount ||
-        activeDraft.packagingCost !== activeCalcInput.packagingCost ||
-        activeDraft.targetPercent !== activeCalcInput.targetPercent ||
-        effectiveFeeConfigId !== activeCalcInput.feeConfigId),
+    submittedCalc &&
+      (draft.variantId !== submittedCalc.variantId ||
+        draft.hppAmount !== submittedCalc.hppAmount ||
+        draft.packagingCost !== submittedCalc.packagingCost ||
+        draft.targetPercent !== submittedCalc.targetPercent ||
+        currentFeeSignature !== submittedCalc.feeSignature),
   );
 
-  const updateDraft = (patch: Partial<Omit<DraftInputs, 'variantId'>>) => {
-    if (!activeDraft) return;
+  const updateDraft = (patch: Partial<Omit<CalculatorDraftInputs, 'variantId'>>) => {
     setApplyFeedback(null);
-    setDraft({
-      ...activeDraft,
-      ...patch,
+    const next = { ...draft, ...patch };
+    setDraft(next);
+    if (selectedVariantId) {
+      setDraftsByVariantId(saveCalculatorDraft(selectedVariantId, next));
+    }
+  };
+
+  const replaceCachedVariant = (updatedVariant: ProductVariant) => {
+    queryClient.setQueryData<PricingCalculatorData>(['pricing-calculator'], (prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        variants: prev.variants.map((item) =>
+          item.id === updatedVariant.id ? { ...item, ...updatedVariant } : item,
+        ),
+      };
     });
   };
 
   const calcQuery = useQuery({
     queryKey: [
       'pricing-calc-result',
-      activeCalcInput?.variantId,
-      activeCalcInput?.feeConfigId,
-      activeCalcInput?.hppAmount,
-      activeCalcInput?.packagingCost,
-      activeCalcInput?.targetPercent,
-      activeCalcInput?.nonce,
+      submittedCalc?.variantId,
+      submittedCalc?.feeSignature,
+      submittedCalc?.hppAmount,
+      submittedCalc?.packagingCost,
+      submittedCalc?.targetPercent,
+      submittedCalc?.nonce,
     ],
-    enabled: Boolean(activeCalcInput),
+    enabled: Boolean(submittedCalc && submittedCalc.variantId !== ''),
     queryFn: async () => {
-      if (!activeCalcInput) {
-        throw new Error('Produk Shopee belum tersedia.');
+      if (!submittedCalc) {
+        throw new Error('Parameter kalkulator belum tersedia.');
       }
       const res = await api.post<CalculationResult>('/api/pricing-calculator/calculate', {
-        hpp_amount: Number(activeCalcInput.hppAmount),
-        packaging_cost: Number(activeCalcInput.packagingCost),
-        fee_config_id: Number(activeCalcInput.feeConfigId),
-        target_margin_percent: Number(activeCalcInput.targetPercent),
+        variant_id: Number(submittedCalc.variantId),
+        hpp_amount: Number(submittedCalc.hppAmount),
+        packaging_cost: Number(submittedCalc.packagingCost),
+        target_margin_percent: Number(submittedCalc.targetPercent),
       });
+      queryClient.setQueryData<PricingCalculatorData>(['pricing-calculator'], (prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          variants: prev.variants.map((item) =>
+            String(item.id) === submittedCalc.variantId
+              ? { ...item, target_margin_percent: res.data.recommendation.target_percent }
+              : item,
+          ),
+        };
+      });
+      void queryClient.invalidateQueries({ queryKey: ['products'] });
       return res.data;
     },
   });
@@ -162,26 +178,36 @@ export function PricingCalculatorPage() {
 
   const saveFeeSchema = useMutation({
     mutationFn: async () => {
-      const payload = draftToFeePayload(feeDraft, defaultFeeConfig);
-      if (defaultFeeConfig) {
-        return (await api.put<{ message: string; fee_config: ShopFeeConfig }>(`/api/fee-configs/${defaultFeeConfig.id}`, payload)).data;
+      if (!selectedVariant) {
+        throw new Error('Pilih produk terlebih dahulu sebelum menyimpan skema potongan Shopee.');
       }
-      return (await api.post<{ message: string; fee_config: ShopFeeConfig }>('/api/fee-configs', payload)).data;
+      const payload = draftToFeePayload(feeDraft);
+      return (
+        await api.patch<{ message: string; variant: ProductVariant }>(
+          `/api/variants/${selectedVariant.id}/fee-schema`,
+          {
+            commission_rate: payload.commission_rate,
+            fixed_fee_per_order: payload.fixed_fee_per_order,
+            program_fees: payload.program_fees,
+          },
+        )
+      ).data;
     },
     onSuccess: (res) => {
+      replaceCachedVariant(res.variant);
       setFeeModalOpen(false);
       setApplyFeedback({ type: 'ok', text: res.message });
-      const nextFeeId = String(res.fee_config.id);
-      if (activeDraft) {
+
+      if (submittedCalc && String(res.variant.id) === submittedCalc.variantId) {
         setSubmittedCalc({
-          ...activeDraft,
-          feeConfigId: nextFeeId,
-          nonce: (submittedCalc?.nonce ?? 0) + 1,
+          ...draft,
+          feeSignature: JSON.stringify(res.variant.shopee_fee_schema ?? null),
+          nonce: submittedCalc.nonce + 1,
         });
       }
+
       void queryClient.invalidateQueries({ queryKey: ['pricing-calculator'] });
-      void queryClient.invalidateQueries({ queryKey: ['fee-configs'] });
-      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: ['products'] });
     },
     onError: (err: unknown) => {
       const msg =
@@ -191,43 +217,38 @@ export function PricingCalculatorPage() {
     },
   });
 
-  const rec = calcQuery.data?.recommendation;
+  const rec = submittedCalc ? calcQuery.data?.recommendation : undefined;
 
   const targetMarginForProduct = (() => {
-    if (!activeCalcInput) return 0;
-    return Math.min(90, Math.max(0, Number(Number(activeCalcInput.targetPercent || 0).toFixed(2))));
+    if (!submittedCalc) return 0;
+    return Math.min(90, Math.max(0, Number(Number(submittedCalc.targetPercent || 0).toFixed(2))));
   })();
 
   const applyPricing = useMutation({
     mutationFn: async () => {
-      if (!selectedVariant || !rec || !activeCalcInput) {
+      if (!selectedVariant || !rec || !submittedCalc) {
         throw new Error('Hasil perhitungan belum siap diterapkan.');
       }
       const res = await api.patch<{ message: string; variant: ProductVariant }>(`/api/variants/${selectedVariant.id}/pricing`, {
         original_price: rec.recommended_price,
-        hpp_amount: Number(activeCalcInput.hppAmount),
-        packaging_cost: Number(activeCalcInput.packagingCost),
+        hpp_amount: Number(submittedCalc.hppAmount),
+        packaging_cost: Number(submittedCalc.packagingCost),
         target_margin_percent: targetMarginForProduct,
         note: `Penyesuaian harga (${formatRupiah(rec.recommended_price)}) & HPP dari Kalkulator`,
       });
       return res.data;
     },
     onSuccess: (res) => {
+      replaceCachedVariant(res.variant);
       setApplyFeedback({ type: 'ok', text: res.message });
-      const syncedDraft: DraftInputs = {
-        variantId: String(res.variant.id),
-        hppAmount: String(res.variant.hpp_amount),
-        packagingCost: String(res.variant.packaging_cost),
-        targetPercent: String(res.variant.target_margin_percent),
-      };
+      const syncedDraft = buildVariantDraft(res.variant);
       setDraft(syncedDraft);
-      if (effectiveFeeConfigId) {
-        setSubmittedCalc({
-          ...syncedDraft,
-          feeConfigId: effectiveFeeConfigId,
-          nonce: (submittedCalc?.nonce ?? 0) + 1,
-        });
-      }
+      setDraftsByVariantId(saveCalculatorDraft(syncedDraft.variantId, syncedDraft));
+      setSubmittedCalc({
+        ...syncedDraft,
+        feeSignature: JSON.stringify(res.variant.shopee_fee_schema ?? null),
+        nonce: (submittedCalc?.nonce ?? 0) + 1,
+      });
       void queryClient.invalidateQueries({ queryKey: ['products'] });
       void queryClient.invalidateQueries({ queryKey: ['pricing-calculator'] });
       void queryClient.invalidateQueries({ queryKey: ['strategy-analytics'] });
@@ -244,44 +265,67 @@ export function PricingCalculatorPage() {
   const handleVariantPick = (id: string) => {
     setSelectedVariantId(id);
     setApplyFeedback(null);
-    const v = variants.find((item) => String(item.id) === id);
-    if (v && effectiveFeeConfigId) {
-      const freshDraft = buildDefaultDraft(v);
-      setDraft(freshDraft);
-      setSubmittedCalc({
-        ...freshDraft,
-        feeConfigId: effectiveFeeConfigId,
-        nonce: (submittedCalc?.nonce ?? 0) + 1,
-      });
-    } else {
-      setDraft(null);
-      setSubmittedCalc(null);
+    setSubmittedCalc(null);
+
+    if (!id) {
+      setDraft(ZERO_DRAFT);
+      return;
     }
+
+    const savedSessionDraft = draftsByVariantId[id];
+    if (savedSessionDraft) {
+      setDraft(savedSessionDraft);
+      return;
+    }
+
+    const v = variants.find((item) => String(item.id) === id);
+    setDraft(v ? buildVariantDraft(v) : ZERO_DRAFT);
   };
 
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!activeDraft || !effectiveFeeConfigId) return;
+  const executeCalculation = (feeSchemaOverride?: ProductVariant['shopee_fee_schema']) => {
+    if (!selectedVariant) return;
     setApplyFeedback(null);
     setSubmittedCalc({
-      ...activeDraft,
-      feeConfigId: effectiveFeeConfigId,
+      ...draft,
+      feeSignature: JSON.stringify(
+        feeSchemaOverride !== undefined ? feeSchemaOverride : (selectedVariant.shopee_fee_schema ?? null),
+      ),
       nonce: (submittedCalc?.nonce ?? 0) + 1,
     });
   };
 
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedVariant) return;
+
+    if (!hasNonZeroFeeSchema(selectedVariant.shopee_fee_schema)) {
+      setZeroFeeConfirmOpen(true);
+      return;
+    }
+
+    executeCalculation();
+  };
+
+  const handleConfirmZeroFeeProceed = () => {
+    setZeroFeeConfirmOpen(false);
+    executeCalculation();
+  };
+
+  const handleZeroFeeOpenSchema = () => {
+    setZeroFeeConfirmOpen(false);
+    handleOpenFeeModal();
+  };
+
   const handleOpenFeeModal = () => {
-    setFeeDraft(feeConfigToDraft(defaultFeeConfig));
+    setFeeDraft(selectedVariant ? feeConfigToDraft(selectedVariant.shopee_fee_schema) : createEmptyFeeSchemaDraft());
     setFeeModalOpen(true);
   };
 
   const handleFeeModalSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (!selectedVariant) return;
     saveFeeSchema.mutate();
   };
-
-  const selectedStatusMeta = selectedVariant ? getProductStatusMeta(selectedVariant.product?.status) : null;
-  const activeFeeTotals = computeDraftTotals(feeConfigToDraft(defaultFeeConfig));
 
   return (
     <AppLayout
@@ -318,9 +362,9 @@ export function PricingCalculatorPage() {
       ) : (
         <div className="grid gap-6 lg:grid-cols-12">
           <Card className="lg:col-span-5">
-            <CardHeader title="Produk Shopee & Parameter Harga" />
+            <CardHeader title="SIMULASI PERHITUNGAN HPP" className="justify-center text-center uppercase" />
             <CardContent>
-              {isLoading || !activeDraft ? (
+              {isLoading ? (
                 <LoadingState label="Memuat produk dari katalog Shopee..." />
               ) : (
                 <form onSubmit={handleSubmit} className="space-y-4">
@@ -331,10 +375,11 @@ export function PricingCalculatorPage() {
                     <select
                       id="calc-variant"
                       required
-                      value={effectiveVariantId}
+                      value={selectedVariantId}
                       onChange={(e) => handleVariantPick(e.target.value)}
                       className="min-h-10 w-full rounded-lg border border-line-input bg-input px-3 text-sm text-ink"
                     >
+                      <option value="">-- Pilih Produk dari Akun Shopee --</option>
                       {variants.map((v) => {
                         const statusLabel = getProductStatusMeta(v.product?.status).label;
                         return (
@@ -345,37 +390,33 @@ export function PricingCalculatorPage() {
                       })}
                     </select>
 
-                    {selectedVariant && selectedStatusMeta && (
-                      <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-subtle px-3 py-2 text-xs">
-                        <Badge tone={selectedStatusMeta.tone}>{selectedStatusMeta.label}</Badge>
-                        <span className="text-ink-muted">
-                          Harga saat ini: <strong className="text-ink">{formatRupiah(selectedVariant.current_price)}</strong>
-                        </span>
-                        <span className="text-ink-muted">• Stok: {selectedVariant.stock}</span>
+                    {selectedVariant && (
+                      <div className="mt-2 rounded-lg border border-line bg-subtle px-3 py-2 text-xs text-ink-muted">
+                        Harga saat ini: <strong className="text-ink">{formatRupiah(selectedVariant.current_price)}</strong>
                       </div>
                     )}
                   </div>
 
                   <div className="rounded-lg border border-line bg-subtle p-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="text-sm font-medium text-ink">Skema Potongan Shopee</p>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1">
                         <p className="text-xs text-ink-muted">
-                          Aktif: <strong className="text-ink">{activeFeeTotals.percentTotal}%</strong> +{' '}
-                          <strong className="text-ink">{formatRupiah(activeFeeTotals.fixedTotal)}</strong> / order
+                          untuk menentukan skema potongan shopee buka link berikut:
                         </p>
+                        <a
+                          href="https://seller.shopee.co.id/edu/category?sub_cat_id=271"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mt-1 block break-all text-xs font-medium text-emerald-600 underline hover:text-emerald-500"
+                        >
+                          https://seller.shopee.co.id/edu/category?sub_cat_id=271
+                        </a>
                       </div>
-                      <Button type="button" variant="outline" onClick={handleOpenFeeModal}>
+                      <Button type="button" variant="outline" onClick={handleOpenFeeModal} className="shrink-0">
                         <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
                         <span>Skema Potongan Shopee</span>
                       </Button>
                     </div>
-                    {activeFeeTotals.activePrograms.length > 0 && (
-                      <p className="mt-2 text-[11px] text-ink-muted">
-                        Program aktif:{' '}
-                        {activeFeeTotals.activePrograms.map((p) => `${p.label} (${p.rate}%)`).join(', ')}
-                      </p>
-                    )}
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
@@ -388,7 +429,7 @@ export function PricingCalculatorPage() {
                         type="text"
                         inputMode="numeric"
                         required
-                        value={activeDraft.hppAmount}
+                        value={draft.hppAmount}
                         onChange={(e) => updateDraft({ hppAmount: e.target.value })}
                         className="min-h-10 w-full rounded-lg border border-line-input bg-input px-3 text-sm text-ink"
                       />
@@ -402,7 +443,7 @@ export function PricingCalculatorPage() {
                         type="text"
                         inputMode="numeric"
                         required
-                        value={activeDraft.packagingCost}
+                        value={draft.packagingCost}
                         onChange={(e) => updateDraft({ packagingCost: e.target.value })}
                         className="min-h-10 w-full rounded-lg border border-line-input bg-input px-3 text-sm text-ink"
                       />
@@ -418,13 +459,10 @@ export function PricingCalculatorPage() {
                       type="text"
                       inputMode="decimal"
                       required
-                      value={activeDraft.targetPercent}
+                      value={draft.targetPercent}
                       onChange={(e) => updateDraft({ targetPercent: e.target.value })}
                       className="min-h-10 w-full rounded-lg border border-line-input bg-input px-3 text-sm text-ink"
                     />
-                    <p className="mt-1 text-xs text-ink-muted">
-                      Persentase keuntungan bersih dari harga jual setelah menutup modal, packing, dan skema potongan Shopee.
-                    </p>
                   </div>
 
                   <Button type="submit" loading={calcQuery.isFetching} className="w-full">
@@ -442,18 +480,34 @@ export function PricingCalculatorPage() {
               </div>
             )}
 
-            {(isLoading || (calcQuery.isLoading && !rec)) && (
-              <LoadingState label="Memuat data &amp; menghitung rekomendasi harga..." />
+            {submittedCalc && calcQuery.isLoading && !rec && (
+              <LoadingState label="Menghitung rekomendasi harga..." />
             )}
 
-            {calcQuery.isError && (
+            {submittedCalc && calcQuery.isError && (
               <div role="alert" className="rounded-xl border border-rose-500/30 bg-tone-danger-bg p-4 text-sm text-tone-danger-ink">
                 {(calcQuery.error as { response?: { data?: { message?: string } } })?.response?.data?.message ||
                   'Kombinasi persentase potongan Shopee + target profit tidak valid (melebihi 100%).'}
               </div>
             )}
 
-            {rec && selectedVariant && activeCalcInput && (
+            {!submittedCalc && !isLoading && (
+              <Card>
+                <CardHeader
+                  title="Hasil Perhitungan Harga Jual"
+                  subtitle="Pilih produk dari akun Shopee, sesuaikan modal/packing/target profit dan Skema Potongan Shopee bila perlu, lalu klik Hitung Rekomendasi Harga."
+                />
+                <CardContent>
+                  <p className="text-sm text-ink-muted">
+                    {selectedVariant
+                      ? `Produk dipilih: ${selectedVariant.product?.item_name} — ${selectedVariant.variant_name}. Klik "Hitung Rekomendasi Harga" untuk melihat hasil.`
+                      : 'Belum ada produk dipilih. Silakan pilih produk dari dropdown sebelah kiri.'}
+                  </p>
+                </CardContent>
+              </Card>
+            )}
+
+            {rec && selectedVariant && submittedCalc && (
               <>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Card>
@@ -476,10 +530,7 @@ export function PricingCalculatorPage() {
                 </div>
 
                 <Card>
-                  <CardHeader
-                    title="Rincian Simulasi per 1 Unit Terjual"
-                    subtitle={`HPP Total: ${formatRupiah(rec.unit_hpp)} • Skema Potongan Shopee: ${rec.fee_percent_rate}% + ${formatRupiah(rec.fixed_fee_per_order)}`}
-                  />
+                  <CardHeader title="RINCIAN SIMULASI PRODUK TERJUAL" className="justify-center text-center uppercase" />
                   <CardContent>
                     <dl className="divide-y divide-line text-sm">
                       <div className="flex justify-between py-2.5">
@@ -511,23 +562,6 @@ export function PricingCalculatorPage() {
                     </dl>
 
                     <div className="mt-4 space-y-3 border-t border-line pt-4">
-                      <div className="rounded-lg border border-line bg-subtle p-3 text-xs text-ink-muted">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-semibold text-ink">
-                            Produk Target: {selectedVariant.product?.item_name} — {selectedVariant.variant_name}
-                          </span>
-                          {selectedStatusMeta && <Badge tone={selectedStatusMeta.tone}>{selectedStatusMeta.label}</Badge>}
-                        </div>
-                        <p className="mt-1">
-                          Akan diterapkan ke Produk &amp; HPP: Harga{' '}
-                          <strong className="text-ink">{formatRupiah(rec.recommended_price)}</strong> (sebelumnya{' '}
-                          {formatRupiah(selectedVariant.original_price)}), Modal{' '}
-                          <strong className="text-ink">{formatRupiah(Number(activeCalcInput.hppAmount))}</strong>, Packing{' '}
-                          <strong className="text-ink">{formatRupiah(Number(activeCalcInput.packagingCost))}</strong>, Target Profit{' '}
-                          <strong className="text-ink">{targetMarginForProduct}%</strong>.
-                        </p>
-                      </div>
-
                       {isDirty && (
                         <div className="rounded-lg border border-sky-500/30 bg-tone-info-bg px-3 py-2 text-xs text-tone-info-ink">
                           Parameter perhitungan berubah. Klik <strong>Hitung Rekomendasi Harga</strong> dulu agar hasil terbaru siap
@@ -580,12 +614,16 @@ export function PricingCalculatorPage() {
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
         >
           <Card className="max-h-[90vh] w-full max-w-lg overflow-y-auto">
-            <CardHeader
-              title="Skema Potongan Shopee"
-              subtitle="Isi sesuai biaya dasar dan program Shopee yang aktif di toko/produk Anda (awal 0)"
-            />
+            <CardHeader title="Skema Potongan Shopee" />
             <CardContent>
               <form onSubmit={handleFeeModalSubmit} className="space-y-5">
+                {!selectedVariant && (
+                  <div className="rounded-lg border border-sky-500/30 bg-tone-info-bg px-3 py-2 text-xs text-tone-info-ink">
+                    Pilih produk dari akun Shopee di form kalkulator terlebih dahulu untuk menyimpan Skema Potongan Shopee khusus
+                    produk tersebut.
+                  </div>
+                )}
+
                 <ShopeeFeeSchemaFields draft={feeDraft} onChange={setFeeDraft} idPrefix="calc-fee-modal" />
 
                 {saveFeeSchema.isError && (
@@ -608,12 +646,50 @@ export function PricingCalculatorPage() {
                     <Button type="button" variant="outline" onClick={() => setFeeModalOpen(false)}>
                       Batal
                     </Button>
-                    <Button type="submit" loading={saveFeeSchema.isPending}>
-                      {saveFeeSchema.isPending ? 'Menyimpan...' : 'Simpan & Hitung Ulang'}
+                    <Button type="submit" loading={saveFeeSchema.isPending} disabled={!selectedVariant}>
+                      {saveFeeSchema.isPending
+                        ? 'Menyimpan...'
+                        : submittedCalc
+                          ? 'Simpan & Hitung Ulang'
+                          : 'Simpan Skema Potongan Shopee'}
                     </Button>
                   </div>
                 </div>
               </form>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {zeroFeeConfirmOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Konfirmasi Skema Potongan Shopee"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+        >
+          <Card className="w-full max-w-md border-amber-500/40">
+            <CardContent className="space-y-4 text-sm text-ink">
+              <p>
+                Anda belum menentukan <strong>Skema Potongan Shopee</strong> (saat ini seluruh nilainya masih <code>0</code>).
+              </p>
+              <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-tone-warning-bg p-3 text-xs text-tone-warning-ink">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <div>
+                  <strong>Peringatan:</strong> Jika belum menentukan skema potongan Shopee,{' '}
+                  <strong>hasil perhitungan ini tidak akan valid jika digunakan untuk menjual di Shopee</strong> karena biaya
+                  administrasi, biaya proses pesanan, dan biaya program layanan Shopee belum ikut terhitung.
+                </div>
+              </div>
+              <p className="text-xs text-ink-muted">Apakah Anda yakin ingin melanjutkan perhitungan harga sekarang?</p>
+              <div className="flex justify-end gap-2 border-t border-line pt-4">
+                <Button type="button" variant="outline" onClick={handleZeroFeeOpenSchema}>
+                  Tidak
+                </Button>
+                <Button type="button" onClick={handleConfirmZeroFeeProceed}>
+                  Yakin
+                </Button>
+              </div>
             </CardContent>
           </Card>
         </div>
