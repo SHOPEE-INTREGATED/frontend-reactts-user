@@ -2,9 +2,11 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { AppLayout } from '@/components/layout/AppLayout';
+import { HppDataTab } from '@/components/pricing/HppDataTab';
 import { ShopeeFeeSchemaFields } from '@/components/pricing/ShopeeFeeSchemaFields';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { InlineFetchingBadge, LoadingState } from '@/components/ui/LoadingSpinner';
 import { api } from '@/lib/api';
 import {
@@ -13,6 +15,7 @@ import {
   type CalculatorDraftInputs,
 } from '@/lib/calculatorDrafts';
 import { formatRupiah } from '@/lib/format';
+import { loadPricingViewState, updatePricingViewState, type PricingTabId } from '@/lib/pricingViewState';
 import { getProductStatusMeta } from '@/lib/productStatus';
 import {
   createEmptyFeeSchemaDraft,
@@ -75,6 +78,7 @@ function buildVariantDraft(variant: ProductVariant): CalculatorDraftInputs {
 
 export function PricingCalculatorPage() {
   const queryClient = useQueryClient();
+  const [activeTab, setActiveTab] = useState<PricingTabId>(() => loadPricingViewState().activeTab);
   const [selectedVariantId, setSelectedVariantId] = useState<string>('');
   const [draft, setDraft] = useState<CalculatorDraftInputs>(ZERO_DRAFT);
   const [draftsByVariantId, setDraftsByVariantId] = useState<Record<string, CalculatorDraftInputs>>(loadCalculatorDrafts);
@@ -82,6 +86,7 @@ export function PricingCalculatorPage() {
   const [applyFeedback, setApplyFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [feeModalOpen, setFeeModalOpen] = useState(false);
   const [zeroFeeConfirmOpen, setZeroFeeConfirmOpen] = useState(false);
+  const [applyConfirmOpen, setApplyConfirmOpen] = useState(false);
   const [feeDraft, setFeeDraft] = useState<FeeSchemaDraft>(createEmptyFeeSchemaDraft);
 
   const { data, isLoading } = useQuery({
@@ -159,6 +164,7 @@ export function PricingCalculatorPage() {
         };
       });
       void queryClient.invalidateQueries({ queryKey: ['products'] });
+      void queryClient.invalidateQueries({ queryKey: ['pricing-calculator-table'] });
       return res.data;
     },
   });
@@ -168,6 +174,7 @@ export function PricingCalculatorPage() {
     onSuccess: (res) => {
       setApplyFeedback({ type: 'ok', text: res.message });
       void queryClient.invalidateQueries({ queryKey: ['pricing-calculator'] });
+      void queryClient.invalidateQueries({ queryKey: ['pricing-calculator-table'] });
       void queryClient.invalidateQueries({ queryKey: ['products'] });
     },
     onError: (err: unknown) => {
@@ -207,6 +214,7 @@ export function PricingCalculatorPage() {
       }
 
       void queryClient.invalidateQueries({ queryKey: ['pricing-calculator'] });
+      void queryClient.invalidateQueries({ queryKey: ['pricing-calculator-table'] });
       void queryClient.invalidateQueries({ queryKey: ['products'] });
     },
     onError: (err: unknown) => {
@@ -251,6 +259,7 @@ export function PricingCalculatorPage() {
       });
       void queryClient.invalidateQueries({ queryKey: ['products'] });
       void queryClient.invalidateQueries({ queryKey: ['pricing-calculator'] });
+      void queryClient.invalidateQueries({ queryKey: ['pricing-calculator-table'] });
       void queryClient.invalidateQueries({ queryKey: ['strategy-analytics'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
@@ -327,10 +336,15 @@ export function PricingCalculatorPage() {
     saveFeeSchema.mutate();
   };
 
+  const handleTabChange = (nextTab: PricingTabId) => {
+    setActiveTab(nextTab);
+    updatePricingViewState((prev) => ({ ...prev, activeTab: nextTab }));
+  };
+
   return (
     <AppLayout
-      title="Kalkulator HPP & Rekomendasi Harga Jual"
-      subtitle="Pilih barang langsung dari katalog Shopee, atur Skema Potongan Shopee Anda, lalu hitung harga jual yang menutup Modal + Packing + Potongan Shopee + Target Profit"
+      title="Perhitungan HPP"
+      subtitle="Simulasi harga jual Shopee serta kelola data HPP produk, modal tertahan, dan target profit"
       actions={
         <Button variant="outline" onClick={() => syncProducts.mutate()} loading={syncProducts.isPending}>
           {!syncProducts.isPending && <RefreshCw className="h-4 w-4" aria-hidden="true" />}
@@ -338,7 +352,44 @@ export function PricingCalculatorPage() {
         </Button>
       }
     >
-      {!isLoading && variants.length === 0 ? (
+      <div className="mb-6 flex flex-wrap gap-2" role="tablist" aria-label="Menu Perhitungan HPP">
+        <button
+          id="tab-simulator"
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'simulator'}
+          aria-controls="panel-simulator"
+          onClick={() => handleTabChange('simulator')}
+          className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
+            activeTab === 'simulator'
+              ? 'bg-emerald-700 text-white'
+              : 'bg-subtle text-ink-muted hover:bg-hover hover:text-ink'
+          }`}
+        >
+          Simulasi Perhitungan HPP
+        </button>
+        <button
+          id="tab-hpp-table"
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'hpp_table'}
+          aria-controls="panel-hpp-table"
+          onClick={() => handleTabChange('hpp_table')}
+          className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
+            activeTab === 'hpp_table'
+              ? 'bg-emerald-700 text-white'
+              : 'bg-subtle text-ink-muted hover:bg-hover hover:text-ink'
+          }`}
+        >
+          Data HPP Produk
+        </button>
+      </div>
+
+      {activeTab === 'hpp_table' ? (
+        <HppDataTab />
+      ) : (
+        <div id="panel-simulator" role="tabpanel" aria-labelledby="tab-simulator">
+          {!isLoading && variants.length === 0 ? (
         <Card>
           <CardHeader
             title="Belum Ada Produk dari Akun Shopee"
@@ -571,7 +622,7 @@ export function PricingCalculatorPage() {
 
                       <Button
                         type="button"
-                        onClick={() => applyPricing.mutate()}
+                        onClick={() => setApplyConfirmOpen(true)}
                         loading={applyPricing.isPending}
                         disabled={isDirty || calcQuery.isFetching || rec.recommended_price < 100}
                         className="w-full"
@@ -603,6 +654,8 @@ export function PricingCalculatorPage() {
               </>
             )}
           </div>
+        </div>
+          )}
         </div>
       )}
 
@@ -694,6 +747,32 @@ export function PricingCalculatorPage() {
           </Card>
         </div>
       )}
+      <ConfirmActionModal
+        open={Boolean(applyConfirmOpen && rec && selectedVariant)}
+        ariaLabel="Konfirmasi Penyesuaian Harga Produk"
+        message={
+          <>
+            Jika Anda melanjutkan proses ini maka <strong>harga di akun Shopee Anda akan berubah</strong>.
+          </>
+        }
+        details={
+          rec &&
+          selectedVariant && (
+            <>
+              Produk target:{' '}
+              <strong className="text-ink">
+                {selectedVariant.product?.item_name} — {selectedVariant.variant_name}
+              </strong>{' '}
+              (Rekomendasi Harga Jual: <strong className="text-ink">{formatRupiah(rec.recommended_price)}</strong>)
+            </>
+          )
+        }
+        onCancel={() => setApplyConfirmOpen(false)}
+        onConfirm={() => {
+          setApplyConfirmOpen(false);
+          applyPricing.mutate();
+        }}
+      />
     </AppLayout>
   );
 }

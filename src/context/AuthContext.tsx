@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthContext } from '@/context/useAuth';
 import { api, ensureCsrfCookie, setUnauthorizedHandler } from '@/lib/api';
 import { clearAllCalculatorDrafts } from '@/lib/calculatorDrafts';
+import { clearPricingViewState } from '@/lib/pricingViewState';
+import { clearProductsViewState } from '@/lib/productsViewState';
 import type { User } from '@/types/api';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -11,6 +13,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setUnauthorizedHandler(() => {
       clearAllCalculatorDrafts();
+      clearProductsViewState();
+      clearPricingViewState();
       queryClient.setQueryData(['auth-user'], null);
       queryClient.removeQueries({
         predicate: (query) => query.queryKey[0] !== 'auth-user',
@@ -48,6 +52,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     await api.post('/api/logout');
     clearAllCalculatorDrafts();
+    clearProductsViewState();
+    clearPricingViewState();
     queryClient.setQueryData(['auth-user'], null);
     queryClient.clear();
   }, [queryClient]);

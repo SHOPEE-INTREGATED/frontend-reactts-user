@@ -153,6 +153,14 @@ export interface Product {
   variants: ProductVariant[];
 }
 
+export interface PaginatedResponse<T> {
+  data: T[];
+  current_page: number;
+  last_page: number;
+  per_page: number;
+  total: number;
+}
+
 export interface ProductRankingRow {
   variant_id: number;
   product_id: number;
@@ -160,6 +168,7 @@ export interface ProductRankingRow {
   sku: string | null;
   item_name: string;
   variant_name: string;
+  original_price?: number;
   current_price: number;
   unit_hpp: number;
   stock: number;
@@ -170,6 +179,27 @@ export interface ProductRankingRow {
   estimated_margin_percent: number;
   last_sold_at: string | null;
   quadrant_label?: string;
+}
+
+export interface HppTableRow {
+  id: number;
+  product_id: number;
+  sku: string | null;
+  variant_name: string;
+  original_price: number;
+  current_price: number;
+  stock: number;
+  hpp_amount: number;
+  packaging_cost: number;
+  unit_hpp: number;
+  trapped_capital: number;
+  target_margin_percent: number;
+  shopee_fee_schema?: ProductVariant['shopee_fee_schema'];
+  product: {
+    id: number;
+    item_name: string;
+    status?: string;
+  } | null;
 }
 
 export interface OrderItem {

@@ -23,8 +23,8 @@ import { cn } from '@/lib/utils';
 const NAV_ITEMS = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/orders', label: 'Order & Resi', icon: ShoppingBag },
-  { to: '/products', label: 'Produk & HPP', icon: Package },
-  { to: '/pricing', label: 'Kalkulator HPP', icon: Calculator },
+  { to: '/products', label: 'Produk dan Penjualan', icon: Package },
+  { to: '/pricing', label: 'Perhitungan HPP', icon: Calculator },
   { to: '/analytics', label: 'Grafik Strategi', icon: BarChart3 },
   { to: '/expenses', label: 'Biaya & Iklan', icon: Receipt },
   { to: '/settings', label: 'Settings', icon: Settings },

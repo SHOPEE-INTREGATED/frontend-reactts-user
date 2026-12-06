@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { PeriodRangeFilter } from '@/components/filters/PeriodRangeFilter';
@@ -6,22 +6,25 @@ import { AppLayout } from '@/components/layout/AppLayout';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
+import { InlineNumberEditor } from '@/components/ui/InlineNumberEditor';
 import { InlineFetchingBadge, LoadingState } from '@/components/ui/LoadingSpinner';
+import { PaginationControls } from '@/components/ui/PaginationControls';
 import { api } from '@/lib/api';
-import { clearCalculatorDraftForVariant } from '@/lib/calculatorDrafts';
 import { formatDate, formatRupiah } from '@/lib/format';
-import {
-  buildPeriodApiParams,
-  createDefaultPeriodState,
-  formatPeriodLabel,
-  type PeriodFilterState,
-} from '@/lib/period';
+import { buildPeriodApiParams, formatPeriodLabel } from '@/lib/period';
 import { getProductStatusMeta } from '@/lib/productStatus';
-import type { Product, ProductRankingRow, ProductVariant } from '@/types/api';
+import {
+  loadProductsViewState,
+  saveProductsViewState,
+  type ProductSortOrder,
+  type ProductStatusFilter,
+  type ProductsViewState,
+} from '@/lib/productsViewState';
+import type { PaginatedResponse, ProductRankingRow } from '@/types/api';
 
 interface ProductsResponse {
-  products: Product[];
-  ranking: ProductRankingRow[];
+  items: PaginatedResponse<ProductRankingRow>;
   status_counts?: {
     ALL: number;
     NORMAL: number;
@@ -31,36 +34,91 @@ interface ProductsResponse {
   period_days: number;
 }
 
+type EditableField = 'editingPrices' | 'editingStocks';
+
+type PendingProductSave = {
+  type: 'price' | 'stock';
+  variantId: number;
+  label: string;
+  value: number;
+};
+
+function omitNumericKey(map: Record<number, string>, key: number): Record<number, string> {
+  if (!(key in map)) return map;
+  const { [key]: _removed, ...rest } = map;
+  void _removed;
+  return rest;
+}
+
 export function ProductsPage() {
   const queryClient = useQueryClient();
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'NORMAL' | 'UNLIST' | 'SOLDOUT'>('ALL');
-  const [sort, setSort] = useState<'asc' | 'desc'>('asc');
-  const [period, setPeriod] = useState<PeriodFilterState>(() => createDefaultPeriodState('30'));
+  const [viewState, setViewState] = useState<ProductsViewState>(loadProductsViewState);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-  const [editingVariant, setEditingVariant] = useState<ProductVariant | null>(null);
-  const [hppForm, setHppForm] = useState({ hpp_amount: '', packaging_cost: '', target_margin_percent: '', note: '' });
-  const [stockDrafts, setStockDrafts] = useState<Record<number, string>>({});
-  const [priceDrafts, setPriceDrafts] = useState<Record<number, string>>({});
+  const [pendingSave, setPendingSave] = useState<PendingProductSave | null>(null);
 
+  const { search, statusFilter, sort, period, page, editingPrices, editingStocks } = viewState;
   const periodLabel = formatPeriodLabel(period);
 
+  const updateViewState = (updater: (prev: ProductsViewState) => ProductsViewState) => {
+    setViewState((prev) => {
+      const next = updater(prev);
+      saveProductsViewState(next);
+      return next;
+    });
+  };
+
+  const startEdit = (field: EditableField, id: number, initialValue: string) => {
+    setFeedback(null);
+    updateViewState((prev) => ({
+      ...prev,
+      [field]: { ...prev[field], [id]: initialValue },
+    }));
+  };
+
+  const updateEditDraft = (field: EditableField, id: number, value: string) => {
+    updateViewState((prev) => ({
+      ...prev,
+      [field]: { ...prev[field], [id]: value },
+    }));
+  };
+
+  const cancelEdit = (field: EditableField, id: number) => {
+    updateViewState((prev) => ({
+      ...prev,
+      [field]: omitNumericKey(prev[field], id),
+    }));
+  };
+
   const { data, isLoading, isFetching } = useQuery({
-    queryKey: ['products', search, statusFilter, sort, period],
+    queryKey: ['products', search, statusFilter, sort, period, page],
     queryFn: async () => {
       const res = await api.get<ProductsResponse>('/api/products', {
-        params: { search, status: statusFilter, sort, ...buildPeriodApiParams(period) },
+        params: {
+          search,
+          status: statusFilter,
+          sort,
+          page,
+          per_page: 10,
+          ...buildPeriodApiParams(period),
+        },
       });
       return res.data;
     },
   });
 
+  const invalidateProductQueries = () => {
+    void queryClient.invalidateQueries({ queryKey: ['products'] });
+    void queryClient.invalidateQueries({ queryKey: ['pricing-calculator'] });
+    void queryClient.invalidateQueries({ queryKey: ['pricing-calculator-table'] });
+    void queryClient.invalidateQueries({ queryKey: ['strategy-analytics'] });
+    void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+  };
+
   const syncProducts = useMutation({
     mutationFn: async () => (await api.post<{ message: string }>('/api/products/sync')).data,
     onSuccess: (res) => {
       setFeedback({ type: 'ok', text: res.message });
-      void queryClient.invalidateQueries({ queryKey: ['products'] });
-      void queryClient.invalidateQueries({ queryKey: ['pricing-calculator'] });
+      invalidateProductQueries();
     },
     onError: (err: unknown) => {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Gagal sinkron produk.';
@@ -68,35 +126,13 @@ export function ProductsPage() {
     },
   });
 
-  const saveHpp = useMutation({
-    mutationFn: async ({ id, payload }: { id: number; payload: Record<string, string | number> }) =>
-      (await api.patch<{ message: string }>(`/api/variants/${id}/hpp`, payload)).data,
-    onSuccess: (res, variables) => {
-      clearCalculatorDraftForVariant(String(variables.id));
-      setFeedback({ type: 'ok', text: res.message });
-      setEditingVariant(null);
-      void queryClient.invalidateQueries({ queryKey: ['products'] });
-      void queryClient.invalidateQueries({ queryKey: ['pricing-calculator'] });
-    },
-  });
-
-  const saveStock = useMutation({
-    mutationFn: async ({ id, stock }: { id: number; stock: number }) =>
-      (await api.patch<{ message: string }>(`/api/variants/${id}/stock`, { stock })).data,
-    onSuccess: (res) => {
-      setFeedback({ type: 'ok', text: res.message });
-      void queryClient.invalidateQueries({ queryKey: ['products'] });
-      void queryClient.invalidateQueries({ queryKey: ['pricing-calculator'] });
-    },
-  });
-
   const savePrice = useMutation({
     mutationFn: async ({ id, original_price }: { id: number; original_price: number }) =>
       (await api.patch<{ message: string }>(`/api/variants/${id}/price`, { original_price })).data,
-    onSuccess: (res) => {
+    onSuccess: (res, variables) => {
       setFeedback({ type: 'ok', text: res.message });
-      void queryClient.invalidateQueries({ queryKey: ['products'] });
-      void queryClient.invalidateQueries({ queryKey: ['pricing-calculator'] });
+      cancelEdit('editingPrices', variables.id);
+      invalidateProductQueries();
     },
     onError: (err: unknown) => {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Gagal update harga.';
@@ -104,37 +140,75 @@ export function ProductsPage() {
     },
   });
 
-  const openEditHpp = (variant: ProductVariant) => {
-    setEditingVariant(variant);
-    setHppForm({
-      hpp_amount: String(variant.hpp_amount),
-      packaging_cost: String(variant.packaging_cost),
-      target_margin_percent: String(variant.target_margin_percent),
-      note: '',
+  const saveStock = useMutation({
+    mutationFn: async ({ id, stock }: { id: number; stock: number }) =>
+      (await api.patch<{ message: string }>(`/api/variants/${id}/stock`, { stock })).data,
+    onSuccess: (res, variables) => {
+      setFeedback({ type: 'ok', text: res.message });
+      cancelEdit('editingStocks', variables.id);
+      invalidateProductQueries();
+    },
+    onError: (err: unknown) => {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Gagal update stok.';
+      setFeedback({ type: 'err', text: msg });
+    },
+  });
+
+  const handleSavePrice = (row: ProductRankingRow) => {
+    const raw = (editingPrices[row.variant_id] ?? '').trim();
+    const numericPrice = Number(raw);
+    if (raw === '' || !Number.isFinite(numericPrice) || numericPrice < 100) {
+      setFeedback({ type: 'err', text: 'Harga normal harus berupa angka minimal Rp 100.' });
+      return;
+    }
+    setFeedback(null);
+    setPendingSave({
+      type: 'price',
+      variantId: row.variant_id,
+      label: `${row.item_name} — ${row.variant_name}`,
+      value: numericPrice,
     });
   };
 
-  const handleHppSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!editingVariant) return;
-    saveHpp.mutate({
-      id: editingVariant.id,
-      payload: {
-        hpp_amount: Number(hppForm.hpp_amount),
-        packaging_cost: Number(hppForm.packaging_cost),
-        target_margin_percent: Number(hppForm.target_margin_percent),
-        note: hppForm.note || 'Update HPP manual',
-      },
+  const handleSaveStock = (row: ProductRankingRow) => {
+    const raw = (editingStocks[row.variant_id] ?? '').trim();
+    const numericStock = Number(raw);
+    if (raw === '' || !Number.isInteger(numericStock) || numericStock < 0) {
+      setFeedback({ type: 'err', text: 'Stok harus berupa bilangan bulat minimal 0.' });
+      return;
+    }
+    setFeedback(null);
+    setPendingSave({
+      type: 'stock',
+      variantId: row.variant_id,
+      label: `${row.item_name} — ${row.variant_name}`,
+      value: numericStock,
     });
   };
+
+  const handleConfirmPendingSave = () => {
+    if (!pendingSave) return;
+    const target = pendingSave;
+    setPendingSave(null);
+
+    if (target.type === 'price') {
+      savePrice.mutate({ id: target.variantId, original_price: target.value });
+      return;
+    }
+
+    saveStock.mutate({ id: target.variantId, stock: target.value });
+  };
+
+  const itemsPage = data?.items;
+  const rows = itemsPage?.data ?? [];
 
   return (
     <AppLayout
-      title="Produk, HPP, Stok & Ranking Penjualan"
-      subtitle="Kelola modal (HPP + packing), update harga/stok Shopee, serta pantau produk paling sepi hingga paling laris"
+      title="Produk dan Penjualan"
+      subtitle="Pantau performa penjualan per produk, omzet, harga normal Shopee, serta sinkronisasi stok produk"
       actions={
         <>
-          {isFetching && !isLoading && <InlineFetchingBadge label="Memperbarui katalog..." />}
+          {isFetching && !isLoading && <InlineFetchingBadge label="Memperbarui data produk..." />}
           <Button onClick={() => syncProducts.mutate()} loading={syncProducts.isPending}>
             {!syncProducts.isPending && <RefreshCw className="h-4 w-4" aria-hidden="true" />}
             <span>Sync Produk Shopee</span>
@@ -167,7 +241,10 @@ export function ProductsPage() {
                 id="product-search"
                 type="search"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  const nextSearch = e.target.value;
+                  updateViewState((prev) => ({ ...prev, search: nextSearch, page: 1 }));
+                }}
                 placeholder="Contoh: Salmon, GF-AYM..."
                 className="min-h-10 w-full rounded-lg border border-line-input bg-input px-3 py-1.5 text-sm text-ink"
               />
@@ -182,7 +259,10 @@ export function ProductsPage() {
               <select
                 id="product-status-filter"
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as 'ALL' | 'NORMAL' | 'UNLIST' | 'SOLDOUT')}
+                onChange={(e) => {
+                  const nextStatus = e.target.value as ProductStatusFilter;
+                  updateViewState((prev) => ({ ...prev, statusFilter: nextStatus, page: 1 }));
+                }}
                 className="min-h-10 rounded-lg border border-line-input bg-input px-3 text-sm text-ink"
               >
                 <option value="ALL">Semua Status ({data?.status_counts?.ALL ?? 0})</option>
@@ -193,7 +273,13 @@ export function ProductsPage() {
                 )}
               </select>
             </div>
-            <PeriodRangeFilter value={period} onChange={setPeriod} label="Periode Ranking" />
+            <PeriodRangeFilter
+              value={period}
+              onChange={(nextPeriod) => {
+                updateViewState((prev) => ({ ...prev, period: nextPeriod, page: 1 }));
+              }}
+              label="Periode Penjualan"
+            />
             <div>
               <label htmlFor="ranking-sort" className="mb-1 block text-xs font-medium text-ink-muted">
                 Urutan Kelarisan
@@ -201,7 +287,10 @@ export function ProductsPage() {
               <select
                 id="ranking-sort"
                 value={sort}
-                onChange={(e) => setSort(e.target.value as 'asc' | 'desc')}
+                onChange={(e) => {
+                  const nextSort = e.target.value as ProductSortOrder;
+                  updateViewState((prev) => ({ ...prev, sort: nextSort, page: 1 }));
+                }}
                 className="min-h-10 rounded-lg border border-line-input bg-input px-3 text-sm text-ink"
               >
                 <option value="asc">Paling Sedikit Terjual &rarr; Paling Laris</option>
@@ -212,259 +301,149 @@ export function ProductsPage() {
         </CardContent>
       </Card>
 
-      <Card className="mb-6">
-        <CardHeader
-          title={`Ranking Produk (${sort === 'asc' ? 'Paling Sedikit ke Paling Banyak Terjual' : 'Paling Laris ke Paling Sepi'})`}
-          subtitle={`Agregasi penjualan periode ${periodLabel} + modal stok tertahan`}
-        />
-        <div
-          tabIndex={0}
-          role="region"
-          aria-labelledby="ranking-table-caption"
-          className="table-scroll-region"
-        >
-          <table className="w-full border-collapse text-left text-sm">
-            <caption id="ranking-table-caption" className="visually-hidden">
-              Tabel ranking penjualan produk per varian
-            </caption>
-            <thead className="border-b border-line bg-subtle text-xs uppercase text-ink-muted">
-              <tr>
-                <th scope="col" className="px-4 py-3">SKU / Produk</th>
-                <th scope="col" className="px-4 py-3 text-right">Terjual ({data?.period_days ?? 30}h)</th>
-                <th scope="col" className="px-4 py-3 text-right">Stok</th>
-                <th scope="col" className="px-4 py-3 text-right">Modal Tertahan</th>
-                <th scope="col" className="px-4 py-3 text-right">Est. Margin</th>
-                <th scope="col" className="px-4 py-3">Terakhir Terjual</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {isLoading && (
-                <tr>
-                  <td colSpan={6} className="p-4">
-                    <LoadingState label="Menghitung ranking produk..." />
-                  </td>
-                </tr>
-              )}
-              {(data?.ranking ?? []).map((row) => {
-                const statusMeta = getProductStatusMeta(row.product_status);
-                return (
-                  <tr key={row.variant_id} className="hover:bg-hover">
-                    <th scope="row" className="px-4 py-3 font-medium text-ink">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span>{row.item_name}</span>
-                        <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
-                      </div>
-                      <div className="text-xs font-normal text-ink-muted">
-                        {row.variant_name} • <code>{row.sku || '-'}</code>
-                      </div>
-                    </th>
-                    <td className="px-4 py-3 text-right font-semibold">
-                      <Badge tone={row.qty_sold_period <= 3 ? 'warning' : 'success'}>
-                        {row.qty_sold_period} pcs
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3 text-right">{row.stock}</td>
-                    <td className="px-4 py-3 text-right font-medium text-ink">{formatRupiah(row.trapped_capital)}</td>
-                    <td className="px-4 py-3 text-right">{row.estimated_margin_percent}%</td>
-                    <td className="px-4 py-3 text-xs text-ink-muted">{formatDate(row.last_sold_at)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-
       <Card>
         <CardHeader
-          title="Master Katalog, HPP & Sinkronisasi Stok/Harga"
-          subtitle="Edit modal HPP + biaya packing, stok, dan harga jual produk Shopee."
+          title={`Katalog & Performa Penjualan (${sort === 'asc' ? 'Paling Sedikit ke Paling Laris' : 'Paling Laris ke Paling Sepi'})`}
+          subtitle={`Ringkasan terjual dan omzet periode ${periodLabel}, serta pengaturan harga normal dan stok Shopee`}
         />
         <div
           tabIndex={0}
           role="region"
-          aria-labelledby="catalog-table-caption"
+          aria-labelledby="products-sales-table-caption"
           className="table-scroll-region"
         >
           {isLoading ? (
-            <LoadingState label="Memuat katalog produk & HPP..." />
+            <LoadingState label="Memuat data produk & penjualan..." />
           ) : (
             <table className="w-full border-collapse text-left text-sm">
-              <caption id="catalog-table-caption" className="visually-hidden">
-                Tabel manajemen HPP, stok, dan harga produk Shopee
+              <caption id="products-sales-table-caption" className="visually-hidden">
+                Tabel produk, performa penjualan, omzet, harga normal, dan stok Shopee
               </caption>
-              <thead className="border-b border-line bg-subtle text-xs uppercase text-ink-muted">
+              <thead className="border-b border-line bg-subtle text-center text-xs uppercase text-ink-muted">
                 <tr>
-                  <th scope="col" className="px-4 py-3">Produk &amp; Varian</th>
-                  <th scope="col" className="px-4 py-3 text-right">HPP + Packing</th>
-                  <th scope="col" className="px-4 py-3">Harga Normal</th>
-                  <th scope="col" className="px-4 py-3">Stok</th>
-                  <th scope="col" className="px-4 py-3 text-right">Aksi HPP</th>
+                  <th scope="col" className="px-4 py-3 text-center">Produk &amp; Varian</th>
+                  <th scope="col" className="px-4 py-3 text-center">Terjual ({data?.period_days ?? 30}h)</th>
+                  <th scope="col" className="px-4 py-3 text-center">Omzet ({data?.period_days ?? 30}h)</th>
+                  <th scope="col" className="px-4 py-3 text-center">Harga Normal</th>
+                  <th scope="col" className="px-4 py-3 text-center">Stok</th>
+                  <th scope="col" className="px-4 py-3 text-center">Terakhir Terjual</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {(data?.products ?? []).flatMap((product) =>
-                  product.variants.map((variant) => {
-                    const statusMeta = getProductStatusMeta(product.status);
-                    const stockVal = stockDrafts[variant.id] ?? String(variant.stock);
-                    const priceVal = priceDrafts[variant.id] ?? String(variant.original_price);
+                {rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-8 text-center text-sm text-ink-muted">
+                      Tidak ada produk yang cocok dengan filter saat ini.
+                    </td>
+                  </tr>
+                ) : (
+                  rows.map((row) => {
+                    const statusMeta = getProductStatusMeta(row.product_status);
+                    const normalPrice = row.original_price ?? row.current_price;
+                    const isEditingPrice = row.variant_id in editingPrices;
+                    const isEditingStock = row.variant_id in editingStocks;
 
                     return (
-                      <tr key={variant.id} className="hover:bg-hover">
-                        <th scope="row" className="px-4 py-3 font-medium text-ink">
+                      <tr key={row.variant_id} className="hover:bg-hover">
+                        <th scope="row" className="px-4 py-3 text-left font-medium text-ink">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span>{product.item_name}</span>
+                            <span>{row.item_name}</span>
                             <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
                           </div>
                           <div className="mt-0.5 text-xs font-normal text-ink-muted">
-                            {variant.variant_name} • SKU: <code>{variant.sku || '-'}</code> • Jual aktif:{' '}
-                            {formatRupiah(variant.current_price)}
+                            {row.variant_name} • SKU: <code>{row.sku || '-'}</code> • Jual aktif:{' '}
+                            {formatRupiah(row.current_price)}
                           </div>
                         </th>
-                        <td className="px-4 py-3 text-right">
-                          <div className="font-semibold text-ink">
-                            {formatRupiah(variant.hpp_amount + variant.packaging_cost)}
-                          </div>
-                          <div className="text-xs text-ink-muted">
-                            Modal {formatRupiah(variant.hpp_amount)} + Pack {formatRupiah(variant.packaging_cost)}
-                          </div>
+                        <td className="px-4 py-3 text-center font-semibold">
+                          <Badge tone={row.qty_sold_period <= 3 ? 'warning' : 'success'}>
+                            {row.qty_sold_period} pcs
+                          </Badge>
                         </td>
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              aria-label={`Harga normal ${product.item_name} ${variant.variant_name}`}
-                              value={priceVal}
-                              onChange={(e) => setPriceDrafts((p) => ({ ...p, [variant.id]: e.target.value }))}
-                              className="min-h-9 w-28 rounded-md border border-line-input bg-input px-2 py-1 text-sm text-ink"
-                            />
-                            <Button
-                              variant="outline"
-                              disabled={savePrice.isPending}
-                              onClick={() =>
-                                savePrice.mutate({ id: variant.id, original_price: Number(priceVal) })
-                              }
-                              className="min-h-9 px-2.5 py-1 text-xs"
-                            >
-                              Simpan
-                            </Button>
-                          </div>
+                        <td className="px-4 py-3 text-center font-medium text-ink">
+                          {formatRupiah(row.revenue_period)}
                         </td>
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              aria-label={`Stok ${product.item_name} ${variant.variant_name}`}
-                              value={stockVal}
-                              onChange={(e) => setStockDrafts((p) => ({ ...p, [variant.id]: e.target.value }))}
-                              className="min-h-9 w-20 rounded-md border border-line-input bg-input px-2 py-1 text-sm text-ink"
-                            />
-                            <Button
-                              variant="outline"
-                              disabled={saveStock.isPending}
-                              onClick={() => saveStock.mutate({ id: variant.id, stock: Number(stockVal) })}
-                              className="min-h-9 px-2.5 py-1 text-xs"
-                            >
-                              Update
-                            </Button>
-                          </div>
+                        <td className="px-4 py-3 text-center">
+                          <InlineNumberEditor
+                            displayValue={formatRupiah(normalPrice)}
+                            isEditing={isEditingPrice}
+                            draftValue={editingPrices[row.variant_id] ?? String(normalPrice)}
+                            inputAriaLabel={`Harga normal ${row.item_name} ${row.variant_name}`}
+                            editButtonAriaLabel={`Edit harga normal ${row.item_name} ${row.variant_name}`}
+                            inputWidthClass="w-24"
+                            isSaving={savePrice.isPending && savePrice.variables?.id === row.variant_id}
+                            onStartEdit={() => startEdit('editingPrices', row.variant_id, String(normalPrice))}
+                            onDraftChange={(val) => updateEditDraft('editingPrices', row.variant_id, val)}
+                            onSave={() => handleSavePrice(row)}
+                            onCancel={() => cancelEdit('editingPrices', row.variant_id)}
+                          />
                         </td>
-                        <td className="px-4 py-3 text-right">
-                          <Button variant="secondary" onClick={() => openEditHpp(variant)} className="min-h-9 px-3 py-1 text-xs">
-                            Edit HPP
-                          </Button>
+                        <td className="px-4 py-3 text-center">
+                          <InlineNumberEditor
+                            displayValue={`${row.stock} unit`}
+                            isEditing={isEditingStock}
+                            draftValue={editingStocks[row.variant_id] ?? String(row.stock)}
+                            inputAriaLabel={`Stok ${row.item_name} ${row.variant_name}`}
+                            editButtonAriaLabel={`Edit stok ${row.item_name} ${row.variant_name}`}
+                            inputWidthClass="w-20"
+                            isSaving={saveStock.isPending && saveStock.variables?.id === row.variant_id}
+                            onStartEdit={() => startEdit('editingStocks', row.variant_id, String(row.stock))}
+                            onDraftChange={(val) => updateEditDraft('editingStocks', row.variant_id, val)}
+                            onSave={() => handleSaveStock(row)}
+                            onCancel={() => cancelEdit('editingStocks', row.variant_id)}
+                          />
+                        </td>
+                        <td className="px-4 py-3 text-center text-xs text-ink-muted">
+                          {formatDate(row.last_sold_at)}
                         </td>
                       </tr>
                     );
-                  }),
+                  })
                 )}
               </tbody>
             </table>
           )}
         </div>
+        {itemsPage && (
+          <PaginationControls
+            currentPage={itemsPage.current_page}
+            lastPage={itemsPage.last_page}
+            total={itemsPage.total}
+            itemLabel="produk"
+            onPageChange={(nextPage) => updateViewState((prev) => ({ ...prev, page: nextPage }))}
+          />
+        )}
       </Card>
 
-      {editingVariant && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Edit HPP ${editingVariant.variant_name}`}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
-        >
-          <Card className="w-full max-w-md">
-            <CardHeader title={`Edit HPP — ${editingVariant.variant_name}`} subtitle={`SKU: ${editingVariant.sku || '-'}`} />
-            <CardContent>
-              <form onSubmit={handleHppSubmit} className="space-y-4">
-                <div>
-                  <label htmlFor="hpp_amount" className="mb-1 block text-sm font-medium text-ink">
-                    Modal Barang / HPP (Rp)
-                  </label>
-                  <input
-                    id="hpp_amount"
-                    type="text"
-                    inputMode="numeric"
-                    required
-                    value={hppForm.hpp_amount}
-                    onChange={(e) => setHppForm((f) => ({ ...f, hpp_amount: e.target.value }))}
-                    className="min-h-10 w-full rounded-lg border border-line-input bg-input px-3 py-2 text-sm text-ink"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="packaging_cost" className="mb-1 block text-sm font-medium text-ink">
-                    Biaya Packing / Ice Gel / Box (Rp)
-                  </label>
-                  <input
-                    id="packaging_cost"
-                    type="text"
-                    inputMode="numeric"
-                    required
-                    value={hppForm.packaging_cost}
-                    onChange={(e) => setHppForm((f) => ({ ...f, packaging_cost: e.target.value }))}
-                    className="min-h-10 w-full rounded-lg border border-line-input bg-input px-3 py-2 text-sm text-ink"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="target_margin" className="mb-1 block text-sm font-medium text-ink">
-                    Target Margin (%)
-                  </label>
-                  <input
-                    id="target_margin"
-                    type="text"
-                    inputMode="decimal"
-                    required
-                    value={hppForm.target_margin_percent}
-                    onChange={(e) => setHppForm((f) => ({ ...f, target_margin_percent: e.target.value }))}
-                    className="min-h-10 w-full rounded-lg border border-line-input bg-input px-3 py-2 text-sm text-ink"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="hpp_note" className="mb-1 block text-sm font-medium text-ink">
-                    Catatan Perubahan (opsional)
-                  </label>
-                  <input
-                    id="hpp_note"
-                    type="text"
-                    value={hppForm.note}
-                    onChange={(e) => setHppForm((f) => ({ ...f, note: e.target.value }))}
-                    placeholder="Mis. Kenaikan harga daging dari supplier"
-                    className="min-h-10 w-full rounded-lg border border-line-input bg-input px-3 py-2 text-sm text-ink"
-                  />
-                </div>
-                <div className="flex justify-end gap-2 pt-2">
-                  <Button variant="outline" onClick={() => setEditingVariant(null)}>
-                    Batal
-                  </Button>
-                  <Button type="submit" loading={saveHpp.isPending}>
-                    {saveHpp.isPending ? 'Menyimpan...' : 'Simpan HPP'}
-                  </Button>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
-        </div>
-      )}
+      <ConfirmActionModal
+        open={Boolean(pendingSave)}
+        ariaLabel={pendingSave?.type === 'price' ? 'Konfirmasi Perubahan Harga Normal' : 'Konfirmasi Perubahan Stok'}
+        message={
+          pendingSave?.type === 'price' ? (
+            <>
+              Jika Anda melanjutkan proses ini maka <strong>harga di akun Shopee Anda akan berubah</strong>.
+            </>
+          ) : (
+            <>
+              Jika Anda melanjutkan proses ini maka <strong>stok di akun Shopee Anda akan berubah</strong>.
+            </>
+          )
+        }
+        details={
+          pendingSave && (
+            <>
+              Produk target: <strong className="text-ink">{pendingSave.label}</strong> (
+              {pendingSave.type === 'price' ? 'Harga Normal baru: ' : 'Stok baru: '}
+              <strong className="text-ink">
+                {pendingSave.type === 'price' ? formatRupiah(pendingSave.value) : `${pendingSave.value} unit`}
+              </strong>
+              )
+            </>
+          )
+        }
+        onCancel={() => setPendingSave(null)}
+        onConfirm={handleConfirmPendingSave}
+      />
     </AppLayout>
   );
 }
