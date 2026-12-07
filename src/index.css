@@ -337,9 +337,155 @@ progress.loading-spinner.loading-spinner--current:indeterminate {
   }
 }
 
+@keyframes gf-login-orb-drift-a {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(38px, 24px, 0) scale(1.08);
+  }
+  100% {
+    transform: translate3d(-18px, 42px, 0) scale(0.96);
+  }
+}
+
+@keyframes gf-login-orb-drift-b {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-34px, -26px, 0) scale(1.07);
+  }
+  100% {
+    transform: translate3d(20px, -40px, 0) scale(0.95);
+  }
+}
+
+@keyframes gf-login-orb-drift-c {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(26px, -22px, 0) scale(1.1);
+  }
+}
+
+@keyframes gf-gradient-pan {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.gf-login-stage {
+  --login-stage-start: #ecf7f2;
+  --login-stage-mid: #f4f7f8;
+  --login-stage-end: #e9f3f7;
+  --login-orb-1: rgba(16, 185, 129, 0.22);
+  --login-orb-2: rgba(14, 165, 233, 0.17);
+  --login-orb-3: rgba(20, 184, 166, 0.18);
+  --login-grid-dot: rgba(15, 23, 42, 0.08);
+  --login-spotlight-core: rgba(16, 185, 129, 0.16);
+  --login-spotlight-edge: rgba(20, 184, 166, 0.07);
+  --login-card-shadow: 0 22px 50px -14px rgba(6, 78, 59, 0.16);
+
+  @supports not (color: light-dark(white, black)) {
+    @media (prefers-color-scheme: dark) {
+      --login-stage-start: #070d18;
+      --login-stage-mid: #0b1424;
+      --login-stage-end: #08151d;
+      --login-orb-1: rgba(16, 185, 129, 0.22);
+      --login-orb-2: rgba(14, 165, 233, 0.17);
+      --login-orb-3: rgba(20, 184, 166, 0.15);
+      --login-grid-dot: rgba(148, 163, 184, 0.12);
+      --login-spotlight-core: rgba(16, 185, 129, 0.22);
+      --login-spotlight-edge: rgba(14, 165, 233, 0.09);
+      --login-card-shadow: 0 24px 60px -14px rgba(0, 0, 0, 0.65);
+    }
+  }
+
+  @supports (color: light-dark(white, black)) {
+    --login-stage-start: light-dark(#ecf7f2, #070d18);
+    --login-stage-mid: light-dark(#f4f7f8, #0b1424);
+    --login-stage-end: light-dark(#e9f3f7, #08151d);
+    --login-orb-1: light-dark(rgba(16, 185, 129, 0.22), rgba(16, 185, 129, 0.22));
+    --login-orb-2: light-dark(rgba(14, 165, 233, 0.17), rgba(14, 165, 233, 0.17));
+    --login-orb-3: light-dark(rgba(20, 184, 166, 0.18), rgba(20, 184, 166, 0.15));
+    --login-grid-dot: light-dark(rgba(15, 23, 42, 0.08), rgba(148, 163, 184, 0.12));
+    --login-spotlight-core: light-dark(rgba(16, 185, 129, 0.16), rgba(16, 185, 129, 0.22));
+    --login-spotlight-edge: light-dark(rgba(20, 184, 166, 0.07), rgba(14, 165, 233, 0.09));
+    --login-card-shadow: light-dark(
+      0 22px 50px -14px rgba(6, 78, 59, 0.16),
+      0 24px 60px -14px rgba(0, 0, 0, 0.65)
+    );
+  }
+
+  background-color: var(--bg-app);
+  background-image:
+    radial-gradient(at 14% 18%, var(--login-orb-1) 0px, transparent 52%),
+    radial-gradient(at 86% 20%, var(--login-orb-2) 0px, transparent 48%),
+    radial-gradient(at 78% 86%, var(--login-orb-3) 0px, transparent 52%),
+    linear-gradient(135deg, var(--login-stage-start) 0%, var(--login-stage-mid) 48%, var(--login-stage-end) 100%);
+}
+
+.gf-login-grid {
+  background-image: radial-gradient(circle, var(--login-grid-dot) 1px, transparent 1px);
+  background-size: 24px 24px;
+  mask-image: radial-gradient(ellipse 75% 70% at 50% 50%, black 35%, transparent 100%);
+}
+
+.gf-login-orb-fill-a {
+  background: radial-gradient(circle, var(--login-orb-1) 0%, transparent 70%);
+}
+
+.gf-login-orb-fill-b {
+  background: radial-gradient(circle, var(--login-orb-2) 0%, transparent 70%);
+}
+
+.gf-login-orb-fill-c {
+  background: radial-gradient(circle, var(--login-orb-3) 0%, transparent 70%);
+}
+
+.gf-login-spotlight {
+  background: radial-gradient(circle, var(--login-spotlight-core) 0%, var(--login-spotlight-edge) 44%, transparent 72%);
+}
+
+.gf-login-card {
+  box-shadow: var(--login-card-shadow);
+}
+
+.gf-login-accent-bar {
+  background-image: linear-gradient(90deg, #059669 0%, #14b8a6 35%, #0ea5e9 70%, #10b981 100%);
+  background-size: 200% 100%;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .gf-modal-panel {
     animation: gf-modal-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .gf-login-orb-a {
+    animation: gf-login-orb-drift-a 16s ease-in-out infinite alternate;
+    will-change: transform;
+  }
+
+  .gf-login-orb-b {
+    animation: gf-login-orb-drift-b 20s ease-in-out infinite alternate;
+    will-change: transform;
+  }
+
+  .gf-login-orb-c {
+    animation: gf-login-orb-drift-c 14s ease-in-out infinite alternate;
+    will-change: transform;
+  }
+
+  .gf-login-accent-bar {
+    animation: gf-gradient-pan 8s ease-in-out infinite;
   }
 }
 
