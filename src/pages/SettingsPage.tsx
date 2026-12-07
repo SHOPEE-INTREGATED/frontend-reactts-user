@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, ChevronUp, ExternalLink, Monitor, Moon, Sun } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ChevronDown, ChevronUp, ExternalLink, Monitor, Moon, RefreshCw, Sun } from 'lucide-react';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -38,41 +38,86 @@ interface ShopeeStatusPayload {
 const SYNC_TYPE_LABELS: Record<string, string> = {
   products: 'Sinkronisasi Produk Shopee',
   orders: 'Sinkronisasi Pesanan Shopee',
+  token_refresh: 'Pembaruan Token Shopee',
 };
 
-function getInitialOAuthFeedback(): string | null {
+interface SettingsFeedback {
+  type: 'ok' | 'err';
+  text: string;
+}
+
+function getInitialOAuthFeedback(): SettingsFeedback | null {
   const params = new URLSearchParams(window.location.search);
   const shopeeState = params.get('shopee');
   if (shopeeState === 'connected') {
     const syncedCount = params.get('synced_products');
+    const syncedOrders = params.get('synced_orders');
     if (params.get('sync_warning') === '1') {
-      return 'Toko Shopee berhasil terhubung, namun sinkronisasi awal produk sempat terganggu. Silakan klik "Sync Produk Shopee" di halaman Produk dan Penjualan.';
+      return {
+        type: 'ok',
+        text: 'Toko Shopee berhasil terhubung, namun sinkronisasi awal produk sempat terganggu. Silakan klik "Sync Produk Shopee" di halaman Produk dan Penjualan.',
+      };
     }
-    return `Toko Shopee berhasil dihubungkan! ${syncedCount ?? 0} produk (normal & diarsipkan) otomatis ditarik ke aplikasi.`;
+    const orderNote = syncedOrders ? ` dan ${syncedOrders} pesanan` : '';
+    return {
+      type: 'ok',
+      text: `Toko Shopee berhasil dihubungkan! ${syncedCount ?? 0} produk (normal & diarsipkan)${orderNote} otomatis ditarik ke aplikasi.`,
+    };
   }
   if (shopeeState === 'error') {
-    return 'Otorisasi toko Shopee gagal atau dibatalkan. Silakan coba hubungkan ulang.';
+    return {
+      type: 'err',
+      text: 'Otorisasi toko Shopee gagal atau dibatalkan. Silakan coba hubungkan ulang.',
+    };
   }
   return null;
 }
 
 export function SettingsPage() {
+  const queryClient = useQueryClient();
   const { preference, systemTheme, setPreference } = useTheme();
-  const [feedback, setFeedback] = useState<string | null>(getInitialOAuthFeedback);
+  const [feedback, setFeedback] = useState<SettingsFeedback | null>(getInitialOAuthFeedback);
+  const [isConnecting, setIsConnecting] = useState(false);
   const [showConnectionLogs, setShowConnectionLogs] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('shopee')) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, []);
 
   const { data: shopeeStatus, isLoading: isStatusLoading } = useQuery({
     queryKey: ['shopee-status'],
     queryFn: async () => (await api.get<ShopeeStatusPayload>('/api/shopee/status')).data,
   });
 
+  const refreshTokenMutation = useMutation({
+    mutationFn: async () => (await api.post<{ message: string }>('/api/shopee/refresh-token')).data,
+    onSuccess: (res) => {
+      setFeedback({ type: 'ok', text: res.message });
+      void queryClient.invalidateQueries({ queryKey: ['shopee-status'] });
+    },
+    onError: (err: unknown) => {
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+        'Gagal memperbarui token Shopee.';
+      setFeedback({ type: 'err', text: msg });
+    },
+  });
+
   const handleConnectShopee = async () => {
+    setFeedback(null);
+    setIsConnecting(true);
     try {
       const res = await api.get<{ auth_url: string }>('/api/shopee/auth-url');
       window.location.href = res.data.auth_url;
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Lengkapi .env Shopee dulu.';
-      setFeedback(msg);
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+        'Lengkapi kredensial Shopee pada file .env backend terlebih dahulu.';
+      setFeedback({ type: 'err', text: msg });
+      setIsConnecting(false);
     }
   };
 
@@ -92,16 +137,19 @@ export function SettingsPage() {
       subtitle="Atur tema tampilan aplikasi dan kelola koneksi integrasi akun Shopee Anda"
     >
       {feedback && (
-        <div role="status" className="mb-6 rounded-lg border border-emerald-500/30 bg-tone-success-bg px-4 py-3 text-sm text-tone-success-ink">
-          {feedback}
+        <div
+          role={feedback.type === 'err' ? 'alert' : 'status'}
+          className={`mb-6 rounded-lg border px-4 py-3 text-sm ${
+            feedback.type === 'err'
+              ? 'border-rose-500/30 bg-tone-danger-bg text-tone-danger-ink'
+              : 'border-emerald-500/30 bg-tone-success-bg text-tone-success-ink'
+          }`}
+        >
+          {feedback.text}
         </div>
       )}
 
       <Card className="mb-6">
-        <CardHeader
-          title="Pengaturan Tampilan Dashboard"
-          subtitle="Preferensi tema disimpan otomatis di browser Anda untuk sesi berikutnya"
-        />
         <CardContent>
           <fieldset className="space-y-2.5">
             <legend className="text-sm font-semibold text-ink">Tema Latar Belakang</legend>
@@ -141,8 +189,20 @@ export function SettingsPage() {
           subtitle="Kelola koneksi OAuth antara aplikasi ini dengan toko Shopee Seller Centre Anda"
           action={
             shopeeStatus && (
-              <Badge tone={shopeeStatus.shop.status === 'connected' ? 'success' : 'warning'}>
-                {shopeeStatus.shop.status === 'connected' ? 'Connected' : 'Mode Demo'}
+              <Badge
+                tone={
+                  shopeeStatus.shop.status === 'connected'
+                    ? 'success'
+                    : shopeeStatus.shop.status === 'disconnected'
+                      ? 'danger'
+                      : 'warning'
+                }
+              >
+                {shopeeStatus.shop.status === 'connected'
+                  ? 'Connected'
+                  : shopeeStatus.shop.status === 'disconnected'
+                    ? 'Terputus (Otorisasi Ulang)'
+                    : 'Mode Demo'}
               </Badge>
             )
           }
@@ -193,10 +253,24 @@ export function SettingsPage() {
               </dl>
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                <Button onClick={() => void handleConnectShopee()}>
-                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                  <span>Hubungkan / Otorisasi Toko Shopee</span>
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button onClick={() => void handleConnectShopee()} loading={isConnecting}>
+                    {!isConnecting && <ExternalLink className="h-4 w-4" aria-hidden="true" />}
+                    <span>{isConnecting ? 'Membuka Halaman Otorisasi Shopee...' : 'Hubungkan / Otorisasi Toko Shopee'}</span>
+                  </Button>
+
+                  {shopeeStatus.shop.status === 'connected' && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      loading={refreshTokenMutation.isPending}
+                      onClick={() => refreshTokenMutation.mutate()}
+                    >
+                      {!refreshTokenMutation.isPending && <RefreshCw className="h-4 w-4" aria-hidden="true" />}
+                      <span>{refreshTokenMutation.isPending ? 'Memperbarui Token...' : 'Perbarui Token'}</span>
+                    </Button>
+                  )}
+                </div>
 
                 <Button
                   type="button"
