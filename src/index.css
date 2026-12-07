@@ -393,6 +393,15 @@ progress.loading-spinner.loading-spinner--current:indeterminate {
   --login-spotlight-core: rgba(16, 185, 129, 0.16);
   --login-spotlight-edge: rgba(20, 184, 166, 0.07);
   --login-card-shadow: 0 22px 50px -14px rgba(6, 78, 59, 0.16);
+  --login-3d-text: rgba(6, 78, 59, 0.42);
+  --login-3d-text-shadow:
+    -1px -1px 0 rgba(255, 255, 255, 0.72),
+    1px 1px 0 rgba(16, 185, 129, 0.28),
+    2px 2px 0 rgba(5, 150, 105, 0.22),
+    3px 5px 10px rgba(6, 78, 59, 0.14);
+  --login-3d-tile-bg: rgba(255, 255, 255, 0.8);
+  --login-3d-tile-border: rgba(16, 185, 129, 0.3);
+  --login-3d-tile-shadow: 0 2px 0 rgba(16, 185, 129, 0.24), 0 6px 14px rgba(6, 78, 59, 0.14);
 
   @supports not (color: light-dark(white, black)) {
     @media (prefers-color-scheme: dark) {
@@ -406,6 +415,15 @@ progress.loading-spinner.loading-spinner--current:indeterminate {
       --login-spotlight-core: rgba(16, 185, 129, 0.22);
       --login-spotlight-edge: rgba(14, 165, 233, 0.09);
       --login-card-shadow: 0 24px 60px -14px rgba(0, 0, 0, 0.65);
+      --login-3d-text: rgba(110, 231, 183, 0.44);
+      --login-3d-text-shadow:
+        1px 1px 0 rgba(6, 95, 70, 0.7),
+        2px 2px 0 rgba(2, 44, 34, 0.82),
+        3px 3px 0 rgba(2, 24, 24, 0.88),
+        4px 6px 12px rgba(0, 0, 0, 0.55);
+      --login-3d-tile-bg: rgba(15, 23, 42, 0.82);
+      --login-3d-tile-border: rgba(110, 231, 183, 0.26);
+      --login-3d-tile-shadow: 0 2px 0 rgba(2, 44, 34, 0.9), 0 8px 18px rgba(0, 0, 0, 0.55);
     }
   }
 
@@ -423,6 +441,21 @@ progress.loading-spinner.loading-spinner--current:indeterminate {
       0 22px 50px -14px rgba(6, 78, 59, 0.16),
       0 24px 60px -14px rgba(0, 0, 0, 0.65)
     );
+    --login-3d-text: light-dark(rgba(6, 78, 59, 0.42), rgba(110, 231, 183, 0.44));
+    --login-3d-text-shadow: light-dark(
+      -1px -1px 0 rgba(255, 255, 255, 0.72),
+      1px 1px 0 rgba(6, 95, 70, 0.7)
+    ),
+    light-dark(1px 1px 0 rgba(16, 185, 129, 0.28), 2px 2px 0 rgba(2, 44, 34, 0.82)),
+    light-dark(2px 2px 0 rgba(5, 150, 105, 0.22), 3px 3px 0 rgba(2, 24, 24, 0.88)),
+    light-dark(3px 5px 10px rgba(6, 78, 59, 0.14), 4px 6px 12px rgba(0, 0, 0, 0.55));
+    --login-3d-tile-bg: light-dark(rgba(255, 255, 255, 0.8), rgba(15, 23, 42, 0.82));
+    --login-3d-tile-border: light-dark(rgba(16, 185, 129, 0.3), rgba(110, 231, 183, 0.26));
+    --login-3d-tile-shadow: light-dark(
+      0 2px 0 rgba(16, 185, 129, 0.24),
+      0 2px 0 rgba(2, 44, 34, 0.9)
+    ),
+    light-dark(0 6px 14px rgba(6, 78, 59, 0.14), 0 8px 18px rgba(0, 0, 0, 0.55));
   }
 
   background-color: var(--bg-app);
@@ -459,9 +492,92 @@ progress.loading-spinner.loading-spinner--current:indeterminate {
   box-shadow: var(--login-card-shadow);
 }
 
+.gf-workspace-3d-mask {
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.22) 0%, rgba(0, 0, 0, 0.65) 130px, black 220px);
+}
+
 .gf-login-accent-bar {
   background-image: linear-gradient(90deg, #059669 0%, #14b8a6 35%, #0ea5e9 70%, #10b981 100%);
   background-size: 200% 100%;
+}
+
+.gf-login-3d-text {
+  color: var(--login-3d-text);
+  text-shadow: var(--login-3d-text-shadow);
+  transform-style: preserve-3d;
+}
+
+.gf-login-3d-tile {
+  background-color: var(--login-3d-tile-bg);
+  border: 1px solid var(--login-3d-tile-border);
+  box-shadow: var(--login-3d-tile-shadow);
+  transform-style: preserve-3d;
+}
+
+@keyframes gf-3d-drift-updown {
+  0% {
+    transform: perspective(680px) translate3d(-10px, 46px, -16px) rotateX(14deg) rotateY(-12deg) rotateZ(-2deg);
+  }
+  50% {
+    transform: perspective(680px) translate3d(12px, -48px, 26px) rotateX(-14deg) rotateY(12deg) rotateZ(2deg);
+  }
+  100% {
+    transform: perspective(680px) translate3d(-10px, 46px, -16px) rotateX(14deg) rotateY(-12deg) rotateZ(-2deg);
+  }
+}
+
+@keyframes gf-3d-drift-leftright {
+  0% {
+    transform: perspective(680px) translate3d(-68px, -12px, -12px) rotateX(10deg) rotateY(-22deg) rotateZ(-3deg);
+  }
+  50% {
+    transform: perspective(680px) translate3d(70px, 14px, 24px) rotateX(-10deg) rotateY(22deg) rotateZ(3deg);
+  }
+  100% {
+    transform: perspective(680px) translate3d(-68px, -12px, -12px) rotateX(10deg) rotateY(-22deg) rotateZ(-3deg);
+  }
+}
+
+@keyframes gf-3d-drift-cross-a {
+  0% {
+    transform: perspective(680px) translate3d(-74px, -54px, -20px) rotateX(18deg) rotateY(-18deg) rotateZ(-4deg);
+  }
+  50% {
+    transform: perspective(680px) translate3d(76px, 56px, 30px) rotateX(-16deg) rotateY(18deg) rotateZ(4deg);
+  }
+  100% {
+    transform: perspective(680px) translate3d(-74px, -54px, -20px) rotateX(18deg) rotateY(-18deg) rotateZ(-4deg);
+  }
+}
+
+@keyframes gf-3d-drift-cross-b {
+  0% {
+    transform: perspective(680px) translate3d(74px, -52px, 22px) rotateX(-16deg) rotateY(20deg) rotateZ(4deg);
+  }
+  50% {
+    transform: perspective(680px) translate3d(-72px, 54px, -18px) rotateX(16deg) rotateY(-20deg) rotateZ(-4deg);
+  }
+  100% {
+    transform: perspective(680px) translate3d(74px, -52px, 22px) rotateX(-16deg) rotateY(20deg) rotateZ(4deg);
+  }
+}
+
+@keyframes gf-3d-drift-weave {
+  0% {
+    transform: perspective(680px) translate3d(-46px, -24px, -10px) rotateX(12deg) rotateY(-16deg);
+  }
+  25% {
+    transform: perspective(680px) translate3d(54px, -44px, 26px) rotateX(-14deg) rotateY(14deg);
+  }
+  50% {
+    transform: perspective(680px) translate3d(44px, 42px, 8px) rotateX(10deg) rotateY(20deg);
+  }
+  75% {
+    transform: perspective(680px) translate3d(-56px, 40px, 22px) rotateX(-12deg) rotateY(-18deg);
+  }
+  100% {
+    transform: perspective(680px) translate3d(-46px, -24px, -10px) rotateX(12deg) rotateY(-16deg);
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -486,6 +602,31 @@ progress.loading-spinner.loading-spinner--current:indeterminate {
 
   .gf-login-accent-bar {
     animation: gf-gradient-pan 8s ease-in-out infinite;
+  }
+
+  .gf-3d-motion-updown {
+    animation: gf-3d-drift-updown ease-in-out infinite;
+    will-change: transform;
+  }
+
+  .gf-3d-motion-leftright {
+    animation: gf-3d-drift-leftright ease-in-out infinite;
+    will-change: transform;
+  }
+
+  .gf-3d-motion-cross-a {
+    animation: gf-3d-drift-cross-a ease-in-out infinite;
+    will-change: transform;
+  }
+
+  .gf-3d-motion-cross-b {
+    animation: gf-3d-drift-cross-b ease-in-out infinite;
+    will-change: transform;
+  }
+
+  .gf-3d-motion-weave {
+    animation: gf-3d-drift-weave ease-in-out infinite;
+    will-change: transform;
   }
 }
 

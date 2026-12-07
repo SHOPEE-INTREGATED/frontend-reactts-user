@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import { ArrowRight, Eye, EyeOff, Lock, Mail, Moon, Sun } from 'lucide-react';
 import { BrandLogoSlot } from '@/components/ui/BrandLogoSlot';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
+import { InteractiveStageBackdrop } from '@/components/ui/InteractiveStageBackdrop';
 import { useAuth } from '@/context/useAuth';
 import { useTheme } from '@/context/useTheme';
 import { useBrandLogo } from '@/lib/brandLogo';
@@ -12,58 +13,16 @@ export function LoginPage() {
   const { user, loading, login } = useAuth();
   const { resolvedTheme, toggleTheme } = useTheme();
   const navigate = useNavigate();
-  const { displayName } = useBrandLogo(false);
+  const { isShopeeConnected, brandLogo, displayName, initials } = useBrandLogo(false);
   const [email, setEmail] = useState('admin@gesifresh.local');
   const [password, setPassword] = useState('password123');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [spotlightActive, setSpotlightActive] = useState(false);
-
-  const stageRef = useRef<HTMLDivElement>(null);
-  const spotlightRef = useRef<HTMLDivElement>(null);
-  const rafRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (rafRef.current !== null) {
-        cancelAnimationFrame(rafRef.current);
-      }
-    };
-  }, []);
 
   if (!loading && user) {
     return <Navigate to="/" replace />;
   }
-
-  const handleStagePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === 'touch') return;
-    if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      return;
-    }
-
-    const stage = stageRef.current;
-    const spotlight = spotlightRef.current;
-    if (!stage || !spotlight) return;
-
-    const clientX = event.clientX;
-    const clientY = event.clientY;
-    if (!spotlightActive) {
-      setSpotlightActive(true);
-    }
-
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current);
-    }
-
-    rafRef.current = requestAnimationFrame(() => {
-      const rect = stage.getBoundingClientRect();
-      const x = clientX - rect.left;
-      const y = clientY - rect.top;
-      spotlight.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
-      rafRef.current = null;
-    });
-  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -83,27 +42,14 @@ export function LoginPage() {
   };
 
   return (
-    <div
-      ref={stageRef}
-      onPointerMove={handleStagePointerMove}
-      onPointerLeave={() => setSpotlightActive(false)}
-      className="gf-login-stage relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-12 text-ink"
+    <InteractiveStageBackdrop
+      variant="login"
+      isShopeeConnected={isShopeeConnected}
+      brandLogo={brandLogo}
+      displayName={displayName}
+      initials={initials}
+      className="flex min-h-screen items-center justify-center overflow-hidden px-4 py-12"
     >
-      {/* Ambient gradient layers & GPU-composited cursor spotlight */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="gf-login-grid absolute inset-0" />
-        <div className="gf-login-orb-a gf-login-orb-fill-a absolute -top-24 -left-20 h-80 w-80 rounded-full blur-2xl" />
-        <div className="gf-login-orb-b gf-login-orb-fill-b absolute -right-24 -bottom-24 h-96 w-96 rounded-full blur-2xl" />
-        <div className="gf-login-orb-c gf-login-orb-fill-c absolute top-1/3 left-1/4 h-56 w-56 rounded-full blur-xl" />
-        <div
-          ref={spotlightRef}
-          style={{ transform: 'translate3d(50vw, 45vh, 0) translate(-50%, -50%)' }}
-          className={`gf-login-spotlight absolute top-0 left-0 h-[32rem] w-[32rem] rounded-full transition-opacity duration-300 ${
-            spotlightActive ? 'opacity-100' : 'opacity-45'
-          }`}
-        />
-      </div>
-
       <div className="absolute top-4 right-4 z-10">
         <button
           type="button"
@@ -238,6 +184,6 @@ export function LoginPage() {
           </CardContent>
         </Card>
       </main>
-    </div>
+    </InteractiveStageBackdrop>
   );
 }

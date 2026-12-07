@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { BrandLogoSlot } from '@/components/ui/BrandLogoSlot';
+import { InteractiveStageBackdrop } from '@/components/ui/InteractiveStageBackdrop';
 import { useAuth } from '@/context/useAuth';
 import { useTheme } from '@/context/useTheme';
 import { useBrandLogo } from '@/lib/brandLogo';
@@ -74,7 +75,7 @@ export function AppLayout({
   children: ReactNode;
 }) {
   const { user, logout } = useAuth();
-  const { displayName } = useBrandLogo(true);
+  const { isShopeeConnected, brandLogo, displayName, initials } = useBrandLogo(true);
   const { resolvedTheme, toggleTheme, sidebarHidden, toggleSidebar } = useTheme();
   const navigate = useNavigate();
   const drawerRef = useRef<HTMLDialogElement | null>(null);
@@ -285,18 +286,27 @@ export function AppLayout({
           </div>
         </header>
 
-        <main id="main-content" className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
-          <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <h1 id="page-title" tabIndex={-1} className="text-2xl font-bold tracking-tight text-ink">
-                {title}
-              </h1>
-              {subtitle && <p className="mt-1 text-sm text-ink-muted">{subtitle}</p>}
+        <InteractiveStageBackdrop
+          variant="workspace"
+          isShopeeConnected={isShopeeConnected}
+          brandLogo={brandLogo}
+          displayName={displayName}
+          initials={initials}
+          className="flex flex-1 flex-col"
+        >
+          <main id="main-content" className="relative z-10 mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
+            <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h1 id="page-title" tabIndex={-1} className="text-2xl font-bold tracking-tight text-ink">
+                  {title}
+                </h1>
+                {subtitle && <p className="mt-1 text-sm text-ink-muted">{subtitle}</p>}
+              </div>
+              {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
             </div>
-            {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
-          </div>
-          {children}
-        </main>
+            {children}
+          </main>
+        </InteractiveStageBackdrop>
       </div>
     </div>
   );
