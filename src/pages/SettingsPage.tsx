@@ -1,7 +1,6 @@
-import { useState, type FormEvent } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ExternalLink, Monitor, Moon, PanelLeftClose, PanelLeftOpen, RefreshCw, ShieldCheck, Sun } from 'lucide-react';
-import { ShopeeFeeSchemaFields } from '@/components/pricing/ShopeeFeeSchemaFields';
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { ChevronDown, ChevronUp, ExternalLink, Monitor, Moon, Sun } from 'lucide-react';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -9,9 +8,8 @@ import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { LoadingState } from '@/components/ui/LoadingSpinner';
 import { useTheme, type ThemePreference } from '@/context/useTheme';
 import { api } from '@/lib/api';
-import { formatDateTime, formatRupiah } from '@/lib/format';
-import { draftToFeePayload, feeConfigToDraft, type FeeSchemaDraft } from '@/lib/shopeeFeeSchema';
-import type { FeeDriftAlert, ShopeeShopSummary, ShopFeeConfig } from '@/types/api';
+import { formatDateTime } from '@/lib/format';
+import type { ShopeeShopSummary } from '@/types/api';
 
 interface ShopeeStatusPayload {
   is_configured: boolean;
@@ -37,47 +35,10 @@ interface ShopeeStatusPayload {
   }>;
 }
 
-function FeeConfigForm({
-  initialConfig,
-  onSaved,
-}: {
-  initialConfig: ShopFeeConfig | undefined;
-  onSaved: (message: string) => void;
-}) {
-  const queryClient = useQueryClient();
-  const [feeDraft, setFeeDraft] = useState<FeeSchemaDraft>(() => feeConfigToDraft(initialConfig));
-
-  const saveFeeConfig = useMutation({
-    mutationFn: async () => {
-      const payload = draftToFeePayload(feeDraft, initialConfig);
-      return initialConfig?.id
-        ? (await api.put<{ message: string }>(`/api/fee-configs/${initialConfig.id}`, payload)).data
-        : (await api.post<{ message: string }>('/api/fee-configs', payload)).data;
-    },
-    onSuccess: (res) => {
-      onSaved(res.message);
-      void queryClient.invalidateQueries({ queryKey: ['fee-configs'] });
-      void queryClient.invalidateQueries({ queryKey: ['pricing-calculator'] });
-      void queryClient.invalidateQueries({ queryKey: ['analytics-strategy'] });
-    },
-  });
-
-  const handleFeeSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    saveFeeConfig.mutate();
-  };
-
-  return (
-    <form onSubmit={handleFeeSubmit} className="space-y-4">
-      <ShopeeFeeSchemaFields draft={feeDraft} onChange={setFeeDraft} idPrefix="settings-fee" />
-
-      <Button type="submit" loading={saveFeeConfig.isPending} className="w-full">
-        {!saveFeeConfig.isPending && <ShieldCheck className="h-4 w-4" aria-hidden="true" />}
-        <span>{saveFeeConfig.isPending ? 'Menyimpan...' : 'Simpan Skema Potongan Shopee'}</span>
-      </Button>
-    </form>
-  );
-}
+const SYNC_TYPE_LABELS: Record<string, string> = {
+  products: 'Sinkronisasi Produk Shopee',
+  orders: 'Sinkronisasi Pesanan Shopee',
+};
 
 function getInitialOAuthFeedback(): string | null {
   const params = new URLSearchParams(window.location.search);
@@ -85,7 +46,7 @@ function getInitialOAuthFeedback(): string | null {
   if (shopeeState === 'connected') {
     const syncedCount = params.get('synced_products');
     if (params.get('sync_warning') === '1') {
-      return 'Toko Shopee berhasil terhubung, namun sinkronisasi awal produk sempat terganggu. Silakan klik "Sync Produk Shopee" di halaman Produk & HPP.';
+      return 'Toko Shopee berhasil terhubung, namun sinkronisasi awal produk sempat terganggu. Silakan klik "Sync Produk Shopee" di halaman Produk dan Penjualan.';
     }
     return `Toko Shopee berhasil dihubungkan! ${syncedCount ?? 0} produk (normal & diarsipkan) otomatis ditarik ke aplikasi.`;
   }
@@ -96,31 +57,13 @@ function getInitialOAuthFeedback(): string | null {
 }
 
 export function SettingsPage() {
-  const queryClient = useQueryClient();
-  const { preference, systemTheme, setPreference, sidebarHidden, setSidebarHidden } = useTheme();
+  const { preference, systemTheme, setPreference } = useTheme();
   const [feedback, setFeedback] = useState<string | null>(getInitialOAuthFeedback);
+  const [showConnectionLogs, setShowConnectionLogs] = useState(false);
 
   const { data: shopeeStatus, isLoading: isStatusLoading } = useQuery({
     queryKey: ['shopee-status'],
     queryFn: async () => (await api.get<ShopeeStatusPayload>('/api/shopee/status')).data,
-  });
-
-  const { data: feeData, isLoading: isFeeLoading } = useQuery({
-    queryKey: ['fee-configs'],
-    queryFn: async () =>
-      (await api.get<{ fee_configs: ShopFeeConfig[]; drift_alerts: FeeDriftAlert[] }>('/api/fee-configs')).data,
-  });
-
-  const activeConfig = feeData?.fee_configs.find((c) => c.is_default) ?? feeData?.fee_configs[0];
-
-  const detectDrift = useMutation({
-    mutationFn: async () => (await api.post<{ message: string }>('/api/fee-configs/detect-drift')).data,
-    onSuccess: (res) => {
-      setFeedback(res.message);
-      void queryClient.invalidateQueries({ queryKey: ['fee-configs'] });
-      void queryClient.invalidateQueries({ queryKey: ['analytics-strategy'] });
-      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-    },
   });
 
   const handleConnectShopee = async () => {
@@ -139,10 +82,14 @@ export function SettingsPage() {
     { value: 'dark', label: 'Mode Gelap', icon: Moon },
   ];
 
+  const syncLogs = shopeeStatus?.recent_sync_logs ?? [];
+  const webhookLogs = shopeeStatus?.recent_webhooks ?? [];
+  const totalConnectionLogs = syncLogs.length + webhookLogs.length;
+
   return (
     <AppLayout
-      title="Pengaturan Tampilan, Integrasi Shopee & Tarif"
-      subtitle="Atur tema gelap/terang, visibilitas sidebar, koneksi OAuth Shopee, dan konfigurasi tarif admin adaptif"
+      title="Pengaturan Tampilan & Koneksi Shopee"
+      subtitle="Atur tema tampilan aplikasi dan kelola koneksi integrasi akun Shopee Anda"
     >
       {feedback && (
         <div role="status" className="mb-6 rounded-lg border border-emerald-500/30 bg-tone-success-bg px-4 py-3 text-sm text-tone-success-ink">
@@ -150,16 +97,15 @@ export function SettingsPage() {
         </div>
       )}
 
-      {/* Pengaturan Tampilan (Tema Gelap/Terang & Sidebar) */}
       <Card className="mb-6">
         <CardHeader
           title="Pengaturan Tampilan Dashboard"
-          subtitle="Preferensi disimpan otomatis di browser Anda untuk sesi berikutnya"
+          subtitle="Preferensi tema disimpan otomatis di browser Anda untuk sesi berikutnya"
         />
-        <CardContent className="grid gap-6 md:grid-cols-2">
+        <CardContent>
           <fieldset className="space-y-2.5">
             <legend className="text-sm font-semibold text-ink">Tema Latar Belakang</legend>
-            <div className="grid gap-2 sm:grid-cols-3">
+            <div className="grid max-w-2xl gap-2 sm:grid-cols-3">
               {themeOptions.map(({ value, label, icon: Icon }) => {
                 const selected = preference === value;
                 return (
@@ -186,203 +132,143 @@ export function SettingsPage() {
               })}
             </div>
           </fieldset>
-
-          <fieldset className="space-y-2.5">
-            <legend className="text-sm font-semibold text-ink">Tampilan Sidebar Samping (Desktop)</legend>
-            <div className="grid grid-cols-2 gap-2">
-              <label
-                className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
-                  !sidebarHidden
-                    ? 'border-emerald-600 bg-accent-soft text-accent-ink'
-                    : 'border-line-input bg-surface text-ink hover:bg-hover'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="sidebar-visibility"
-                  checked={!sidebarHidden}
-                  onChange={() => setSidebarHidden(false)}
-                  className="sr-only"
-                />
-                <PanelLeftOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Tampilkan Sidebar</span>
-              </label>
-
-              <label
-                className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
-                  sidebarHidden
-                    ? 'border-emerald-600 bg-accent-soft text-accent-ink'
-                    : 'border-line-input bg-surface text-ink hover:bg-hover'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="sidebar-visibility"
-                  checked={sidebarHidden}
-                  onChange={() => setSidebarHidden(true)}
-                  className="sr-only"
-                />
-                <PanelLeftClose className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Sembunyikan Sidebar</span>
-              </label>
-            </div>
-          </fieldset>
         </CardContent>
       </Card>
 
-      <div className="grid gap-6 lg:grid-cols-12">
-        <Card className="lg:col-span-6">
-          <CardHeader
-            title="Status Koneksi Toko Shopee"
-            action={
-              shopeeStatus && (
-                <Badge tone={shopeeStatus.shop.status === 'connected' ? 'success' : 'warning'}>
-                  {shopeeStatus.shop.status === 'connected' ? 'Connected' : 'Mode Demo'}
-                </Badge>
-              )
-            }
-          />
-          <CardContent className="space-y-4 text-sm">
-            {isStatusLoading && <LoadingState label="Memuat status koneksi Shopee..." />}
-            {shopeeStatus && (
-              <>
-                <dl className="divide-y divide-line">
-                  <div className="flex justify-between py-2">
-                    <dt className="text-ink-muted">Toko Aktif</dt>
-                    <dd className="font-semibold">
-                      {shopeeStatus.shop.shop_name} (ID: {shopeeStatus.shop.shop_id})
-                    </dd>
-                  </div>
-                  <div className="flex justify-between py-2">
-                    <dt className="text-ink-muted">Environment</dt>
-                    <dd>{shopeeStatus.is_sandbox ? 'Sandbox (test-stable)' : 'Production'}</dd>
-                  </div>
-                  <div className="flex justify-between py-2">
-                    <dt className="text-ink-muted">Kredensial Partner (.env)</dt>
-                    <dd>
-                      <Badge tone={shopeeStatus.is_configured ? 'success' : 'warning'}>
-                        {shopeeStatus.is_configured ? 'Terisi' : 'Belum Diisi'}
-                      </Badge>
-                    </dd>
-                  </div>
-                  <div className="flex justify-between py-2">
-                    <dt className="text-ink-muted">Access Token Expire</dt>
-                    <dd>{formatDateTime(shopeeStatus.shop.token_expires_at)}</dd>
-                  </div>
-                  <div className="flex justify-between py-2">
-                    <dt className="text-ink-muted">Batas Otorisasi 365 Hari</dt>
-                    <dd>{formatDateTime(shopeeStatus.shop.auth_expires_at)}</dd>
-                  </div>
-                  <div className="py-2">
-                    <dt className="text-ink-muted">OAuth Redirect URI</dt>
-                    <dd className="mt-1">
-                      <code className="break-all rounded-sm bg-subtle px-1.5 py-0.5 text-xs">{shopeeStatus.redirect_uri}</code>
-                    </dd>
-                  </div>
-                  <div className="py-2">
-                    <dt className="text-ink-muted">Webhook Callback URL (HTTPS ngrok / domain)</dt>
-                    <dd className="mt-1">
-                      <code className="break-all rounded-sm bg-subtle px-1.5 py-0.5 text-xs">{shopeeStatus.webhook_url}</code>
-                    </dd>
-                  </div>
-                </dl>
-
-                <div className="flex flex-wrap gap-2 pt-2">
-                  <Button onClick={() => void handleConnectShopee()}>
-                    <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                    <span>Hubungkan / Otorisasi Toko Shopee</span>
-                  </Button>
+      <Card>
+        <CardHeader
+          title="Status Koneksi Toko Shopee"
+          subtitle="Kelola koneksi OAuth antara aplikasi ini dengan toko Shopee Seller Centre Anda"
+          action={
+            shopeeStatus && (
+              <Badge tone={shopeeStatus.shop.status === 'connected' ? 'success' : 'warning'}>
+                {shopeeStatus.shop.status === 'connected' ? 'Connected' : 'Mode Demo'}
+              </Badge>
+            )
+          }
+        />
+        <CardContent className="space-y-4 text-sm">
+          {isStatusLoading && <LoadingState label="Memuat status koneksi Shopee..." />}
+          {shopeeStatus && (
+            <>
+              <dl className="divide-y divide-line">
+                <div className="flex justify-between py-2">
+                  <dt className="text-ink-muted">Toko Aktif</dt>
+                  <dd className="font-semibold">
+                    {shopeeStatus.shop.shop_name} (ID: {shopeeStatus.shop.shop_id})
+                  </dd>
                 </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
+                <div className="flex justify-between py-2">
+                  <dt className="text-ink-muted">Environment</dt>
+                  <dd>{shopeeStatus.is_sandbox ? 'Sandbox (test-stable)' : 'Production'}</dd>
+                </div>
+                <div className="flex justify-between py-2">
+                  <dt className="text-ink-muted">Kredensial Partner (.env)</dt>
+                  <dd>
+                    <Badge tone={shopeeStatus.is_configured ? 'success' : 'warning'}>
+                      {shopeeStatus.is_configured ? 'Terisi' : 'Belum Diisi'}
+                    </Badge>
+                  </dd>
+                </div>
+                <div className="flex justify-between py-2">
+                  <dt className="text-ink-muted">Access Token Expire</dt>
+                  <dd>{formatDateTime(shopeeStatus.shop.token_expires_at)}</dd>
+                </div>
+                <div className="flex justify-between py-2">
+                  <dt className="text-ink-muted">Batas Otorisasi 365 Hari</dt>
+                  <dd>{formatDateTime(shopeeStatus.shop.auth_expires_at)}</dd>
+                </div>
+                <div className="py-2">
+                  <dt className="text-ink-muted">OAuth Redirect URI</dt>
+                  <dd className="mt-1">
+                    <code className="break-all rounded-sm bg-subtle px-1.5 py-0.5 text-xs">{shopeeStatus.redirect_uri}</code>
+                  </dd>
+                </div>
+                <div className="py-2">
+                  <dt className="text-ink-muted">Webhook Callback URL (HTTPS ngrok / domain)</dt>
+                  <dd className="mt-1">
+                    <code className="break-all rounded-sm bg-subtle px-1.5 py-0.5 text-xs">{shopeeStatus.webhook_url}</code>
+                  </dd>
+                </div>
+              </dl>
 
-        <Card className="lg:col-span-6">
-          <CardHeader
-            title="Konfigurasi Tarif Potongan Shopee (% + Rp)"
-            subtitle="Ubah angka di sini kapan saja saat Shopee merilis aturan biaya admin baru"
-            action={
-              <Button variant="outline" onClick={() => detectDrift.mutate()} loading={detectDrift.isPending}>
-                {!detectDrift.isPending && <RefreshCw className="h-4 w-4" aria-hidden="true" />}
-                <span>Cek Drift Aktual</span>
-              </Button>
-            }
-          />
-          <CardContent>
-            {isFeeLoading ? (
-              <LoadingState label="Memuat konfigurasi tarif..." />
-            ) : (
-              <FeeConfigForm
-                key={activeConfig?.id ?? 'new'}
-                initialConfig={activeConfig}
-                onSaved={(msg) => setFeedback(msg)}
-              />
-            )}
-          </CardContent>
-        </Card>
-      </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                <Button onClick={() => void handleConnectShopee()}>
+                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                  <span>Hubungkan / Otorisasi Toko Shopee</span>
+                </Button>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader title="Riwayat Deteksi Perubahan Tarif (Fee Drift)" />
-          <CardContent>
-            <ul className="divide-y divide-line text-sm">
-              {(feeData?.drift_alerts ?? []).map((a) => (
-                <li key={a.id} className="flex items-center justify-between py-2.5">
-                  <div>
-                    <p className="font-medium">
-                      Setting {a.configured_rate}% &rarr; Aktual {a.observed_rate}% (Fixed:{' '}
-                      {formatRupiah(a.observed_fixed_fee)})
-                    </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  aria-expanded={showConnectionLogs}
+                  aria-controls="shopee-connection-logs"
+                  onClick={() => setShowConnectionLogs((open) => !open)}
+                >
+                  {showConnectionLogs ? (
+                    <ChevronUp className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  <span>
+                    {showConnectionLogs
+                      ? 'Sembunyikan Cek Log Koneksi'
+                      : `Cek Log Koneksi Shopee${totalConnectionLogs > 0 ? ` (${totalConnectionLogs})` : ''}`}
+                  </span>
+                </Button>
+              </div>
+
+              {showConnectionLogs && (
+                <div
+                  id="shopee-connection-logs"
+                  className="mt-4 rounded-xl border border-line bg-subtle/50 p-4"
+                >
+                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                    Riwayat Sinkronisasi &amp; Notifikasi Koneksi Shopee
+                  </h3>
+                  {totalConnectionLogs === 0 ? (
                     <p className="text-xs text-ink-muted">
-                      Sampel {a.sample_order_count} order • {formatDateTime(a.detected_at)}
+                      Belum ada aktivitas koneksi Shopee. Log akan muncul otomatis saat toko dihubungkan atau sinkronisasi dijalankan.
                     </p>
-                  </div>
-                  <Badge tone={a.status === 'pending' ? 'warning' : a.status === 'applied' ? 'success' : 'neutral'}>
-                    {a.status}
-                  </Badge>
-                </li>
-              ))}
-              {(feeData?.drift_alerts.length ?? 0) === 0 && (
-                <li className="py-2 text-xs text-ink-muted">Belum ada riwayat deteksi perubahan tarif.</li>
+                  ) : (
+                    <ul className="divide-y divide-line text-sm">
+                      {syncLogs.map((log) => (
+                        <li key={`sync-${log.id}`} className="flex items-center justify-between gap-3 py-2">
+                          <div>
+                            <p className="font-medium text-ink">
+                              {SYNC_TYPE_LABELS[log.sync_type] ?? `Sinkronisasi (${log.sync_type})`} • {log.records_synced} data
+                            </p>
+                            <p className="text-xs text-ink-muted">
+                              {formatDateTime(log.finished_at)}
+                              {log.error_message ? ` • ${log.error_message}` : ''}
+                            </p>
+                          </div>
+                          <Badge tone={log.status === 'success' ? 'success' : 'danger'}>
+                            {log.status === 'success' ? 'Berhasil' : 'Gagal'}
+                          </Badge>
+                        </li>
+                      ))}
+                      {webhookLogs.map((w) => (
+                        <li key={`wh-${w.id}`} className="flex items-center justify-between gap-3 py-2">
+                          <div>
+                            <p className="font-medium text-ink">
+                              Notifikasi Shopee ({w.event_name}) {w.order_sn ? `• ${w.order_sn}` : ''}
+                            </p>
+                            <p className="text-xs text-ink-muted">{formatDateTime(w.received_at)}</p>
+                          </div>
+                          <Badge tone={w.status === 'processed' ? 'success' : w.status === 'failed' ? 'danger' : 'warning'}>
+                            {w.status === 'processed' ? 'Diproses' : w.status === 'failed' ? 'Gagal' : 'Menunggu'}
+                          </Badge>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               )}
-            </ul>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader title="Log Webhook & Sinkronisasi Terbaru" />
-          <CardContent>
-            <ul className="divide-y divide-line text-sm">
-              {(shopeeStatus?.recent_webhooks ?? []).map((w) => (
-                <li key={`wh-${w.id}`} className="flex items-center justify-between py-2">
-                  <div>
-                    <p className="font-medium">
-                      Webhook #{w.event_code} ({w.event_name}) {w.order_sn ? `• ${w.order_sn}` : ''}
-                    </p>
-                    <p className="text-xs text-ink-muted">{formatDateTime(w.received_at)}</p>
-                  </div>
-                  <Badge tone={w.status === 'processed' ? 'success' : w.status === 'failed' ? 'danger' : 'warning'}>
-                    {w.status}
-                  </Badge>
-                </li>
-              ))}
-              {(shopeeStatus?.recent_sync_logs ?? []).map((log) => (
-                <li key={`sync-${log.id}`} className="flex items-center justify-between py-2">
-                  <div>
-                    <p className="font-medium">
-                      Sync: {log.sync_type} ({log.records_synced} data)
-                    </p>
-                    <p className="text-xs text-ink-muted">{formatDateTime(log.finished_at)}</p>
-                  </div>
-                  <Badge tone={log.status === 'success' ? 'success' : 'danger'}>{log.status}</Badge>
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-      </div>
+            </>
+          )}
+        </CardContent>
+      </Card>
     </AppLayout>
   );
 }

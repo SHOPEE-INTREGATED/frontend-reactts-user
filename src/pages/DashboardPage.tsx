@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, RefreshCw, TrendingUp } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { RefreshCw, TrendingUp } from 'lucide-react';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { EChartBox } from '@/components/charts/EChartBox';
 import { Badge } from '@/components/ui/Badge';
@@ -13,9 +13,7 @@ import { formatDateTime, formatRupiah } from '@/lib/format';
 import type { DashboardResponse } from '@/types/api';
 
 export function DashboardPage() {
-  const queryClient = useQueryClient();
   const [granularity, setGranularity] = useState<'day' | 'week' | 'month'>('day');
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ['dashboard', granularity],
@@ -27,30 +25,6 @@ export function DashboardPage() {
     },
     refetchInterval: 30000,
     refetchIntervalInBackground: false,
-  });
-
-  const applyDrift = useMutation({
-    mutationFn: async (alertId: number) => {
-      const res = await api.post<{ message: string }>(`/api/fee-drift-alerts/${alertId}/apply`);
-      return res.data;
-    },
-    onSuccess: (res) => {
-      setStatusMessage(res.message);
-      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-      void queryClient.invalidateQueries({ queryKey: ['fee-configs'] });
-      void queryClient.invalidateQueries({ queryKey: ['analytics-strategy'] });
-    },
-  });
-
-  const dismissDrift = useMutation({
-    mutationFn: async (alertId: number) => {
-      const res = await api.post<{ message: string }>(`/api/fee-drift-alerts/${alertId}/dismiss`);
-      return res.data;
-    },
-    onSuccess: (res) => {
-      setStatusMessage(res.message);
-      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-    },
   });
 
   const trendOption = {
@@ -115,55 +89,9 @@ export function DashboardPage() {
         </>
       }
     >
-      <div aria-live="polite" className="mb-4">
-        {statusMessage && (
-          <div className="rounded-lg border border-emerald-500/30 bg-tone-success-bg px-4 py-3 text-sm text-tone-success-ink">
-            {statusMessage}
-          </div>
-        )}
-      </div>
-
       {error && (
         <div role="alert" className="mb-6 rounded-xl border border-rose-500/30 bg-tone-danger-bg p-4 text-sm text-tone-danger-ink">
           Gagal memuat data dashboard. Pastikan server Laravel (`localhost:8000`) dan PostgreSQL Docker aktif.
-        </div>
-      )}
-
-      {data?.pending_drift_alert && (
-        <div
-          role="region"
-          aria-label="Peringatan perubahan potongan Shopee"
-          className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-amber-500/40 bg-tone-warning-bg p-4 text-tone-warning-ink"
-        >
-          <div className="flex items-start gap-3">
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-            <div>
-              <p className="text-sm font-semibold">
-                Terdeteksi Perubahan Potongan Shopee Aktual ({data.pending_drift_alert.configured_rate}% &rarr;{' '}
-                {data.pending_drift_alert.observed_rate}%)
-              </p>
-              <p className="mt-0.5 text-xs opacity-90">
-                Berdasarkan {data.pending_drift_alert.sample_order_count} pesanan COMPLETED terakhir. Sinkronkan ke
-                kalkulator agar rekomendasi harga jual tidak meleset.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="primary"
-              loading={applyDrift.isPending}
-              onClick={() => applyDrift.mutate(data.pending_drift_alert!.id)}
-            >
-              Terapkan Tarif Aktual
-            </Button>
-            <Button
-              variant="outline"
-              loading={dismissDrift.isPending}
-              onClick={() => dismissDrift.mutate(data.pending_drift_alert!.id)}
-            >
-              Abaikan
-            </Button>
-          </div>
         </div>
       )}
 
