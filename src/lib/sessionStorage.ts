@@ -1,9 +1,11 @@
 import { createDefaultPeriodState, type PeriodFilterState } from '@/lib/period';
 
-export type ProductStatusFilter = 'ALL' | 'NORMAL' | 'UNLIST' | 'SOLDOUT';
+export type ProductStatusFilter = 'ALL' | 'NORMAL' | 'UNLIST';
+export type ProductStockFilter = 'ALL' | 'LOW_STOCK' | 'OUT_OF_STOCK' | 'AVAILABLE';
 
-const VALID_PRODUCT_STATUSES = new Set<ProductStatusFilter>(['ALL', 'NORMAL', 'UNLIST', 'SOLDOUT']);
-const VALID_PERIOD_PRESETS = new Set(['7', '30', '90', 'custom']);
+const VALID_PRODUCT_STATUSES = new Set<ProductStatusFilter>(['ALL', 'NORMAL', 'UNLIST']);
+const VALID_PRODUCT_STOCK_FILTERS = new Set<ProductStockFilter>(['ALL', 'LOW_STOCK', 'OUT_OF_STOCK', 'AVAILABLE']);
+const VALID_PERIOD_PRESETS = new Set(['today', 'yesterday', '7', '30', '90', 'custom']);
 
 /** Safely read and JSON-parse a key from browser sessionStorage. */
 export function readSessionJson<T>(key: string): T | null {
@@ -40,8 +42,19 @@ export function removeSessionKey(key: string): void {
 
 /** Normalize a stored product status filter against allowed Shopee statuses. */
 export function parseProductStatusFilter(value: unknown, fallback: ProductStatusFilter = 'ALL'): ProductStatusFilter {
-  return typeof value === 'string' && VALID_PRODUCT_STATUSES.has(value as ProductStatusFilter)
-    ? (value as ProductStatusFilter)
+  if (typeof value !== 'string') return fallback;
+  const normalized = value.toUpperCase();
+  return VALID_PRODUCT_STATUSES.has(normalized as ProductStatusFilter)
+    ? (normalized as ProductStatusFilter)
+    : fallback;
+}
+
+/** Normalize a stored product stock tier filter against allowed stock buckets. */
+export function parseProductStockFilter(value: unknown, fallback: ProductStockFilter = 'ALL'): ProductStockFilter {
+  if (typeof value !== 'string') return fallback;
+  const normalized = value.toUpperCase();
+  return VALID_PRODUCT_STOCK_FILTERS.has(normalized as ProductStockFilter)
+    ? (normalized as ProductStockFilter)
     : fallback;
 }
 

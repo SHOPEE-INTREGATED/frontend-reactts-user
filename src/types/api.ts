@@ -92,11 +92,16 @@ export interface DashboardResponse {
   kpi_today: PeriodSummary;
   kpi_week: PeriodSummary;
   kpi_month: PeriodSummary;
+  period?: { from: string; to: string; days: number; is_custom: boolean };
   period_summary: PeriodSummary;
   sales_trend: SalesTrendPoint[];
   pending_drift_alert: FeeDriftAlert | null;
   alerts: {
+    ready_to_ship_count: number;
+    processed_orders_count: number;
+    low_stock_threshold: number;
     low_stock_count: number;
+    out_of_stock_count: number;
   };
 }
 

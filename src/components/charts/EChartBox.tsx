@@ -1,6 +1,7 @@
 import * as echarts from 'echarts';
 import { useEffect, useRef } from 'react';
 import { useTheme } from '@/context/useTheme';
+import { getChartThemeTokens } from '@/lib/chartTheme';
 
 export function EChartBox({
   option,
@@ -19,7 +20,7 @@ export function EChartBox({
     const el = containerRef.current;
     if (!el) return;
 
-    const chart = echarts.init(el, resolvedTheme === 'dark' ? 'dark' : undefined);
+    const chart = echarts.init(el, undefined, { renderer: 'svg' });
     chartRef.current = chart;
 
     const ro = new ResizeObserver(() => {
@@ -35,15 +36,25 @@ export function EChartBox({
   }, [resolvedTheme]);
 
   useEffect(() => {
-    if (chartRef.current) {
-      chartRef.current.setOption(
-        {
-          backgroundColor: 'transparent',
-          ...option,
+    if (!chartRef.current) return;
+    const tokens = getChartThemeTokens(resolvedTheme);
+
+    chartRef.current.setOption(
+      {
+        backgroundColor: 'transparent',
+        animation: true,
+        animationDuration: 600,
+        animationDurationUpdate: 380,
+        animationEasing: 'cubicOut',
+        animationEasingUpdate: 'cubicInOut',
+        textStyle: {
+          color: tokens.textSecondary,
+          fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
         },
-        { notMerge: true },
-      );
-    }
+        ...option,
+      },
+      { notMerge: true },
+    );
   }, [option, resolvedTheme]);
 
   return (

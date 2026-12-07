@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { PeriodRangeFilter } from '@/components/filters/PeriodRangeFilter';
@@ -10,17 +11,21 @@ import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { InlineNumberEditor } from '@/components/ui/InlineNumberEditor';
 import { InlineFetchingBadge, LoadingState } from '@/components/ui/LoadingSpinner';
 import { PaginationControls } from '@/components/ui/PaginationControls';
+import { QueryErrorBanner } from '@/components/ui/QueryErrorBanner';
 import { api } from '@/lib/api';
 import { formatDate, formatRupiah } from '@/lib/format';
 import { buildPeriodApiParams, formatPeriodLabel } from '@/lib/period';
-import { getProductStatusMeta } from '@/lib/productStatus';
+import { getProductStatusMeta, getProductStockAlertMeta } from '@/lib/productStatus';
 import {
+  getDefaultProductsViewState,
   loadProductsViewState,
   saveProductsViewState,
   type ProductSortOrder,
   type ProductStatusFilter,
+  type ProductStockFilter,
   type ProductsViewState,
 } from '@/lib/productsViewState';
+import { parseProductStatusFilter, parseProductStockFilter } from '@/lib/sessionStorage';
 import type { PaginatedResponse, ProductRankingRow } from '@/types/api';
 
 interface ProductsResponse {
@@ -29,8 +34,14 @@ interface ProductsResponse {
     ALL: number;
     NORMAL: number;
     UNLIST: number;
-    SOLDOUT: number;
   };
+  stock_counts?: {
+    ALL: number;
+    LOW_STOCK: number;
+    OUT_OF_STOCK: number;
+    AVAILABLE: number;
+  };
+  low_stock_threshold?: number;
   period_days: number;
 }
 
@@ -50,16 +61,41 @@ function omitNumericKey(map: Record<number, string>, key: number): Record<number
   return rest;
 }
 
+function loadInitialProductsViewState(): ProductsViewState {
+  const saved = loadProductsViewState();
+  const urlParams = new URLSearchParams(window.location.search);
+  const hasStockParam = urlParams.has('stock_status');
+  const hasStatusParam = urlParams.has('status');
+  if (!hasStockParam && !hasStatusParam) return saved;
+
+  const next: ProductsViewState = {
+    ...saved,
+    search: '',
+    statusFilter: hasStatusParam ? parseProductStatusFilter(urlParams.get('status'), 'ALL') : 'ALL',
+    stockStatus: hasStockParam ? parseProductStockFilter(urlParams.get('stock_status'), 'ALL') : 'ALL',
+    page: 1,
+  };
+  saveProductsViewState(next);
+  return next;
+}
+
 export function ProductsPage() {
   const queryClient = useQueryClient();
-  const [viewState, setViewState] = useState<ProductsViewState>(loadProductsViewState);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [viewState, setViewState] = useState<ProductsViewState>(loadInitialProductsViewState);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [pendingSave, setPendingSave] = useState<PendingProductSave | null>(null);
 
-  const { search, statusFilter, sort, period, page, editingPrices, editingStocks } = viewState;
+  const { search, statusFilter, stockStatus, sort, period, page, editingPrices, editingStocks } = viewState;
   const periodLabel = formatPeriodLabel(period);
 
   const updateViewState = (updater: (prev: ProductsViewState) => ProductsViewState) => {
+    if (searchParams.has('stock_status') || searchParams.has('status')) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('stock_status');
+      nextParams.delete('status');
+      setSearchParams(nextParams, { replace: true });
+    }
     setViewState((prev) => {
       const next = updater(prev);
       saveProductsViewState(next);
@@ -89,13 +125,14 @@ export function ProductsPage() {
     }));
   };
 
-  const { data, isLoading, isFetching } = useQuery({
-    queryKey: ['products', search, statusFilter, sort, period, page],
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
+    queryKey: ['products', search, statusFilter, stockStatus, sort, period, page],
     queryFn: async () => {
       const res = await api.get<ProductsResponse>('/api/products', {
         params: {
           search,
           status: statusFilter,
+          stock_status: stockStatus,
           sort,
           page,
           per_page: 10,
@@ -201,6 +238,7 @@ export function ProductsPage() {
 
   const itemsPage = data?.items;
   const rows = itemsPage?.data ?? [];
+  const lowStockThreshold = data?.low_stock_threshold ?? 5;
 
   return (
     <AppLayout
@@ -217,6 +255,13 @@ export function ProductsPage() {
       }
     >
       <div aria-live="polite" className="mb-4">
+        {error && (
+          <QueryErrorBanner
+            message="Gagal memuat data produk. Pastikan backend Laravel (`localhost:8000`) dan sesi login aktif."
+            onRetry={() => void refetch()}
+            className="mb-3"
+          />
+        )}
         {feedback && (
           <div
             className={`rounded-lg border px-4 py-3 text-sm ${
@@ -245,7 +290,7 @@ export function ProductsPage() {
                   const nextSearch = e.target.value;
                   updateViewState((prev) => ({ ...prev, search: nextSearch, page: 1 }));
                 }}
-                placeholder="Contoh: Salmon, GF-AYM..."
+                placeholder="Contoh: Mangga, Ayam, GF-028..."
                 className="min-h-10 w-full rounded-lg border border-line-input bg-input px-3 py-1.5 text-sm text-ink"
               />
             </form>
@@ -268,9 +313,29 @@ export function ProductsPage() {
                 <option value="ALL">Semua Status ({data?.status_counts?.ALL ?? 0})</option>
                 <option value="NORMAL">Normal ({data?.status_counts?.NORMAL ?? 0})</option>
                 <option value="UNLIST">Sedang Diarsipkan ({data?.status_counts?.UNLIST ?? 0})</option>
-                {(data?.status_counts?.SOLDOUT ?? 0) > 0 && (
-                  <option value="SOLDOUT">Stok Habis ({data?.status_counts?.SOLDOUT ?? 0})</option>
-                )}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="product-stock-filter" className="mb-1 block text-xs font-medium text-ink-muted">
+                Status Stok
+              </label>
+              <select
+                id="product-stock-filter"
+                value={stockStatus}
+                onChange={(e) => {
+                  const nextStockStatus = e.target.value as ProductStockFilter;
+                  updateViewState((prev) => ({ ...prev, stockStatus: nextStockStatus, page: 1 }));
+                }}
+                className="min-h-10 rounded-lg border border-line-input bg-input px-3 text-sm text-ink"
+              >
+                <option value="ALL">Semua Stok ({data?.stock_counts?.ALL ?? 0})</option>
+                <option value="LOW_STOCK">
+                  Stok Menipis 1–{lowStockThreshold} ({data?.stock_counts?.LOW_STOCK ?? 0})
+                </option>
+                <option value="OUT_OF_STOCK">Stok Habis 0 ({data?.stock_counts?.OUT_OF_STOCK ?? 0})</option>
+                <option value="AVAILABLE">
+                  Stok Aman &gt; {lowStockThreshold} ({data?.stock_counts?.AVAILABLE ?? 0})
+                </option>
               </select>
             </div>
             <PeriodRangeFilter
@@ -333,12 +398,23 @@ export function ProductsPage() {
                 {rows.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-4 py-8 text-center text-sm text-ink-muted">
-                      Tidak ada produk yang cocok dengan filter saat ini.
+                      <p>Tidak ada produk yang cocok dengan filter saat ini.</p>
+                      {(statusFilter !== 'ALL' || stockStatus !== 'ALL' || search !== '') && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => updateViewState(() => getDefaultProductsViewState())}
+                          className="mt-3 min-h-8 px-3 py-1 text-xs"
+                        >
+                          Reset Filter Produk
+                        </Button>
+                      )}
                     </td>
                   </tr>
                 ) : (
                   rows.map((row) => {
                     const statusMeta = getProductStatusMeta(row.product_status);
+                    const stockAlert = getProductStockAlertMeta(row.stock, lowStockThreshold);
                     const normalPrice = row.original_price ?? row.current_price;
                     const isEditingPrice = row.variant_id in editingPrices;
                     const isEditingStock = row.variant_id in editingStocks;
@@ -379,19 +455,22 @@ export function ProductsPage() {
                           />
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <InlineNumberEditor
-                            displayValue={`${row.stock} unit`}
-                            isEditing={isEditingStock}
-                            draftValue={editingStocks[row.variant_id] ?? String(row.stock)}
-                            inputAriaLabel={`Stok ${row.item_name} ${row.variant_name}`}
-                            editButtonAriaLabel={`Edit stok ${row.item_name} ${row.variant_name}`}
-                            inputWidthClass="w-20"
-                            isSaving={saveStock.isPending && saveStock.variables?.id === row.variant_id}
-                            onStartEdit={() => startEdit('editingStocks', row.variant_id, String(row.stock))}
-                            onDraftChange={(val) => updateEditDraft('editingStocks', row.variant_id, val)}
-                            onSave={() => handleSaveStock(row)}
-                            onCancel={() => cancelEdit('editingStocks', row.variant_id)}
-                          />
+                          <div className="inline-flex flex-col items-center gap-1">
+                            <InlineNumberEditor
+                              displayValue={`${row.stock} unit`}
+                              isEditing={isEditingStock}
+                              draftValue={editingStocks[row.variant_id] ?? String(row.stock)}
+                              inputAriaLabel={`Stok ${row.item_name} ${row.variant_name}`}
+                              editButtonAriaLabel={`Edit stok ${row.item_name} ${row.variant_name}`}
+                              inputWidthClass="w-20"
+                              isSaving={saveStock.isPending && saveStock.variables?.id === row.variant_id}
+                              onStartEdit={() => startEdit('editingStocks', row.variant_id, String(row.stock))}
+                              onDraftChange={(val) => updateEditDraft('editingStocks', row.variant_id, val)}
+                              onSave={() => handleSaveStock(row)}
+                              onCancel={() => cancelEdit('editingStocks', row.variant_id)}
+                            />
+                            {stockAlert && <Badge tone={stockAlert.tone}>{stockAlert.label}</Badge>}
+                          </div>
                         </td>
                         <td className="px-4 py-3 text-center text-xs text-ink-muted">
                           {formatDate(row.last_sold_at)}

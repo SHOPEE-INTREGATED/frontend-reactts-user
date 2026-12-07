@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { InlineFetchingBadge, LoadingState } from '@/components/ui/LoadingSpinner';
+import { QueryErrorBanner } from '@/components/ui/QueryErrorBanner';
 import { api } from '@/lib/api';
 import { formatDate, formatRupiah } from '@/lib/format';
 import type { OperationalExpense } from '@/types/api';
@@ -25,7 +26,7 @@ export function ExpensesPage() {
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
 
-  const { data, isLoading, isFetching } = useQuery({
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ['expenses'],
     queryFn: async () =>
       (
@@ -73,6 +74,12 @@ export function ExpensesPage() {
       title="Biaya Iklan & Operasional"
       subtitle="Catat pengeluaran di luar rincian order (iklan Shopee, gaji, packing grosir, listrik) untuk menghitung Laba Bersih"
     >
+      {error && (
+        <QueryErrorBanner
+          message="Gagal memuat catatan biaya operasional. Pastikan backend Laravel (`localhost:8000`) dan sesi login aktif."
+          onRetry={() => void refetch()}
+        />
+      )}
       <div className="grid gap-6 lg:grid-cols-12">
         <Card className="lg:col-span-4">
           <CardHeader title="Catat Pengeluaran Baru" />

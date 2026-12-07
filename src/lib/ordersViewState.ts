@@ -32,19 +32,23 @@ export function getDefaultOrdersViewState(): OrdersViewState {
   };
 }
 
+/** Validate a candidate order status filter value against supported Shopee statuses. */
+export function parseOrderStatusFilter(value: unknown): OrderStatusFilter | null {
+  if (typeof value !== 'string') return null;
+  const normalized = value.toUpperCase();
+  return VALID_ORDER_STATUSES.has(normalized as OrderStatusFilter)
+    ? (normalized as OrderStatusFilter)
+    : null;
+}
+
 /** Load persisted Monitoring Pesanan & Pengiriman filters and page number for the active session. */
 export function loadOrdersViewState(): OrdersViewState {
   const defaults = getDefaultOrdersViewState();
   const parsed = readSessionJson<Partial<OrdersViewState>>(STORAGE_KEY);
   if (!parsed) return defaults;
 
-  const orderStatus =
-    typeof parsed.orderStatus === 'string' && VALID_ORDER_STATUSES.has(parsed.orderStatus as OrderStatusFilter)
-      ? (parsed.orderStatus as OrderStatusFilter)
-      : defaults.orderStatus;
-
   return {
-    orderStatus,
+    orderStatus: parseOrderStatusFilter(parsed.orderStatus) ?? defaults.orderStatus,
     search: typeof parsed.search === 'string' ? parsed.search : defaults.search,
     page: parsePositiveIntPage(parsed.page, defaults.page),
   };

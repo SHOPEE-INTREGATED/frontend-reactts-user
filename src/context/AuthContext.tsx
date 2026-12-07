@@ -3,22 +3,28 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthContext } from '@/context/useAuth';
 import { api, ensureCsrfCookie, setUnauthorizedHandler } from '@/lib/api';
 import { clearAllCalculatorDrafts } from '@/lib/calculatorDrafts';
+import { clearDashboardViewState } from '@/lib/dashboardViewState';
 import { clearOrdersViewState } from '@/lib/ordersViewState';
 import { clearPricingViewState } from '@/lib/pricingViewState';
 import { clearProductsViewState } from '@/lib/productsViewState';
 import { clearStrategyViewState } from '@/lib/strategyViewState';
 import type { User } from '@/types/api';
 
+function clearSessionViewStates(): void {
+  clearAllCalculatorDrafts();
+  clearDashboardViewState();
+  clearProductsViewState();
+  clearPricingViewState();
+  clearOrdersViewState();
+  clearStrategyViewState();
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
-      clearAllCalculatorDrafts();
-      clearProductsViewState();
-      clearPricingViewState();
-      clearOrdersViewState();
-      clearStrategyViewState();
+      clearSessionViewStates();
       queryClient.setQueryData(['auth-user'], null);
       queryClient.removeQueries({
         predicate: (query) => query.queryKey[0] !== 'auth-user',
@@ -55,11 +61,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await api.post('/api/logout');
-    clearAllCalculatorDrafts();
-    clearProductsViewState();
-    clearPricingViewState();
-    clearOrdersViewState();
-    clearStrategyViewState();
+    clearSessionViewStates();
     queryClient.setQueryData(['auth-user'], null);
     queryClient.clear();
   }, [queryClient]);

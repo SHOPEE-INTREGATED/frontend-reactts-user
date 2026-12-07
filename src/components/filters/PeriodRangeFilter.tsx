@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { toLocalYmd, type PeriodFilterState, type PeriodPreset } from '@/lib/period';
+import { resolvePresetDates, type PeriodFilterState, type PeriodPreset } from '@/lib/period';
 
 export function PeriodRangeFilter({
   value,
@@ -20,14 +20,11 @@ export function PeriodRangeFilter({
       return;
     }
 
-    const today = new Date();
-    const start = new Date(today);
-    start.setDate(start.getDate() - (Number(preset) - 1));
-
+    const { from, to } = resolvePresetDates(preset);
     onChange({
       preset,
-      from: toLocalYmd(start),
-      to: toLocalYmd(today),
+      from,
+      to,
     });
   };
 
@@ -61,6 +58,8 @@ export function PeriodRangeFilter({
           onChange={(e) => handlePresetChange(e.target.value as PeriodPreset)}
           className="min-h-10 rounded-lg border border-line-input bg-input px-3 text-sm text-ink"
         >
+          <option value="today">Hari Ini</option>
+          <option value="yesterday">Kemarin</option>
           <option value="7">7 Hari Terakhir</option>
           <option value="30">30 Hari Terakhir</option>
           <option value="90">90 Hari Terakhir</option>

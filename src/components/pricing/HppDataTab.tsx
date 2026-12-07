@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { InlineFetchingBadge, LoadingState } from '@/components/ui/LoadingSpinner';
 import { PaginationControls } from '@/components/ui/PaginationControls';
+import { QueryErrorBanner } from '@/components/ui/QueryErrorBanner';
 import { api } from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
 import {
@@ -11,7 +12,7 @@ import {
   updatePricingViewState,
   type PricingViewState,
 } from '@/lib/pricingViewState';
-import { getProductStatusMeta } from '@/lib/productStatus';
+import { getProductStatusMeta, getProductStockAlertMeta } from '@/lib/productStatus';
 import type { ProductStatusFilter } from '@/lib/sessionStorage';
 import type { HppTableRow, PaginatedResponse } from '@/types/api';
 
@@ -21,8 +22,8 @@ interface PricingTableResponse {
     ALL: number;
     NORMAL: number;
     UNLIST: number;
-    SOLDOUT: number;
   };
+  low_stock_threshold?: number;
 }
 
 export function HppDataTab() {
@@ -33,7 +34,7 @@ export function HppDataTab() {
     setViewState(updatePricingViewState((prev) => ({ ...prev, ...patch })));
   };
 
-  const { data, isLoading, isFetching } = useQuery({
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ['pricing-calculator-table', search, statusFilter, page],
     queryFn: async () => {
       const res = await api.get<PricingTableResponse>('/api/pricing-calculator', {
@@ -45,9 +46,17 @@ export function HppDataTab() {
 
   const hppPage = data?.hpp_table;
   const rows = hppPage?.data ?? [];
+  const lowStockThreshold = data?.low_stock_threshold ?? 5;
 
   return (
     <div id="panel-hpp-table" role="tabpanel" aria-labelledby="tab-hpp-table" className="space-y-6">
+      {error && (
+        <QueryErrorBanner
+          message="Gagal memuat tabel data HPP produk. Pastikan backend Laravel (`localhost:8000`) dan sesi login aktif."
+          onRetry={() => void refetch()}
+          className="mb-0"
+        />
+      )}
       <Card>
         <CardContent className="flex flex-wrap items-end justify-between gap-4">
           <search className="w-full max-w-sm">
@@ -60,7 +69,7 @@ export function HppDataTab() {
                 type="search"
                 value={search}
                 onChange={(e) => patchFilters({ search: e.target.value, page: 1 })}
-                placeholder="Contoh: Jeruk, Salmon, GF-..."
+                placeholder="Contoh: Jeruk, Mangga, GF-028..."
                 className="min-h-10 w-full rounded-lg border border-line-input bg-input px-3 py-1.5 text-sm text-ink"
               />
             </form>
@@ -81,9 +90,6 @@ export function HppDataTab() {
                 <option value="ALL">Semua Status ({data?.status_counts?.ALL ?? 0})</option>
                 <option value="NORMAL">Normal ({data?.status_counts?.NORMAL ?? 0})</option>
                 <option value="UNLIST">Sedang Diarsipkan ({data?.status_counts?.UNLIST ?? 0})</option>
-                {(data?.status_counts?.SOLDOUT ?? 0) > 0 && (
-                  <option value="SOLDOUT">Stok Habis ({data?.status_counts?.SOLDOUT ?? 0})</option>
-                )}
               </select>
             </div>
           </div>
@@ -128,6 +134,7 @@ export function HppDataTab() {
                 ) : (
                   rows.map((row) => {
                     const statusMeta = getProductStatusMeta(row.product?.status);
+                    const stockAlert = getProductStockAlertMeta(row.stock, lowStockThreshold);
                     const productName = row.product?.item_name || row.variant_name;
                     return (
                       <tr key={row.id} className="hover:bg-hover">
@@ -159,7 +166,10 @@ export function HppDataTab() {
                           {formatRupiah(row.trapped_capital)}
                         </td>
                         <td className="px-4 py-3 text-center text-ink">
-                          {row.stock} unit
+                          <div className="inline-flex flex-col items-center gap-1">
+                            <span>{row.stock} unit</span>
+                            {stockAlert && <Badge tone={stockAlert.tone}>{stockAlert.label}</Badge>}
+                          </div>
                         </td>
                       </tr>
                     );

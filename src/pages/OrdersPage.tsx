@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, ExternalLink, Printer, RefreshCw, Truck } from 'lucide-react';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -7,23 +8,37 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { InlineFetchingBadge, LoadingState } from '@/components/ui/LoadingSpinner';
 import { PaginationControls } from '@/components/ui/PaginationControls';
+import { QueryErrorBanner } from '@/components/ui/QueryErrorBanner';
 import { api } from '@/lib/api';
 import { formatDateTime, formatRupiah } from '@/lib/format';
 import {
+  getDefaultOrdersViewState,
   loadOrdersViewState,
+  parseOrderStatusFilter,
   saveOrdersViewState,
   type OrderStatusFilter,
   type OrdersViewState,
 } from '@/lib/ordersViewState';
 import type { Order } from '@/types/api';
 
+const ORDER_STATUS_META: Record<
+  string,
+  { label: string; tone: 'neutral' | 'info' | 'warning' | 'success' | 'danger' }
+> = {
+  READY_TO_SHIP: { label: 'Perlu Dikirim', tone: 'warning' },
+  PROCESSED: { label: 'Diproses', tone: 'info' },
+  SHIPPED: { label: 'Dikirim', tone: 'info' },
+  COMPLETED: { label: 'Selesai', tone: 'success' },
+  CANCELLED: { label: 'Dibatalkan', tone: 'danger' },
+};
+
 const STATUS_TABS = [
   ['ALL', 'Semua'],
-  ['READY_TO_SHIP', 'Perlu Dikirim'],
-  ['PROCESSED', 'Diproses'],
-  ['SHIPPED', 'Dikirim'],
-  ['COMPLETED', 'Selesai'],
-  ['CANCELLED', 'Dibatalkan'],
+  ['READY_TO_SHIP', ORDER_STATUS_META.READY_TO_SHIP.label],
+  ['PROCESSED', ORDER_STATUS_META.PROCESSED.label],
+  ['SHIPPED', ORDER_STATUS_META.SHIPPED.label],
+  ['COMPLETED', ORDER_STATUS_META.COMPLETED.label],
+  ['CANCELLED', ORDER_STATUS_META.CANCELLED.label],
 ] as const;
 
 const INTERNAL_STATUS_META: Record<
@@ -58,13 +73,33 @@ async function extractApiErrorMessage(err: unknown, fallback: string): Promise<s
   return msg || fallback;
 }
 
+function loadInitialOrdersViewState(): OrdersViewState {
+  const saved = loadOrdersViewState();
+  const urlStatus = parseOrderStatusFilter(new URLSearchParams(window.location.search).get('order_status'));
+  if (!urlStatus) return saved;
+
+  const next: OrdersViewState = {
+    orderStatus: urlStatus,
+    search: '',
+    page: 1,
+  };
+  saveOrdersViewState(next);
+  return next;
+}
+
 export function OrdersPage() {
   const queryClient = useQueryClient();
-  const [viewState, setViewState] = useState<OrdersViewState>(loadOrdersViewState);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [viewState, setViewState] = useState<OrdersViewState>(loadInitialOrdersViewState);
   const { orderStatus, search, page } = viewState;
   const [selectedOrderSnapshot, setSelectedOrderSnapshot] = useState<Order | null>(null);
 
   const updateViewState = (updater: (prev: OrdersViewState) => OrdersViewState) => {
+    if (searchParams.has('order_status')) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('order_status');
+      setSearchParams(nextParams, { replace: true });
+    }
     setViewState((prev) => {
       const next = updater(prev);
       saveOrdersViewState(next);
@@ -91,7 +126,7 @@ export function OrdersPage() {
     setLabelPreview(null);
   };
 
-  const { data, isLoading, isFetching } = useQuery({
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ['orders', orderStatus, search, page],
     queryFn: async () => {
       const res = await api.get<{
@@ -190,6 +225,13 @@ export function OrdersPage() {
       }
     >
       <div aria-live="polite" className="mb-4">
+        {error && (
+          <QueryErrorBanner
+            message="Gagal memuat daftar pesanan. Pastikan backend Laravel (`localhost:8000`) dan sesi login aktif."
+            onRetry={() => void refetch()}
+            className="mb-3"
+          />
+        )}
         {feedback && (
           <div
             className={`rounded-lg border px-4 py-3 text-sm ${
@@ -287,7 +329,17 @@ export function OrdersPage() {
                 {orders.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-4 py-8 text-center text-sm text-ink-muted">
-                      Tidak ada pesanan yang cocok dengan filter saat ini.
+                      <p>Tidak ada pesanan yang cocok dengan filter saat ini.</p>
+                      {(orderStatus !== 'ALL' || search !== '') && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => updateViewState(() => getDefaultOrdersViewState())}
+                          className="mt-3 min-h-8 px-3 py-1 text-xs"
+                        >
+                          Tampilkan Semua Pesanan
+                        </Button>
+                      )}
                     </td>
                   </tr>
                 ) : (
@@ -297,6 +349,10 @@ export function OrdersPage() {
                     const internalMeta = INTERNAL_STATUS_META[order.internal_fulfillment_status] ?? {
                       label: order.internal_fulfillment_status,
                       tone: 'neutral' as const,
+                    };
+                    const orderMeta = ORDER_STATUS_META[order.order_status] ?? {
+                      label: order.order_status,
+                      tone: 'info' as const,
                     };
 
                     return (
@@ -318,19 +374,7 @@ export function OrdersPage() {
                           </div>
                         </th>
                         <td className="px-4 py-3 text-center">
-                          <Badge
-                            tone={
-                              order.order_status === 'COMPLETED'
-                                ? 'success'
-                                : order.order_status === 'CANCELLED'
-                                  ? 'danger'
-                                  : order.order_status === 'READY_TO_SHIP'
-                                    ? 'warning'
-                                    : 'info'
-                            }
-                          >
-                            {order.order_status}
-                          </Badge>
+                          <Badge tone={orderMeta.tone}>{orderMeta.label}</Badge>
                         </td>
                         <td className="px-4 py-3 text-center">
                           <Badge tone={internalMeta.tone}>{internalMeta.label}</Badge>
@@ -413,7 +457,7 @@ export function OrdersPage() {
           <Card className="max-h-[90vh] w-full max-w-xl overflow-auto">
             <CardHeader
               title={`Detail Pesanan ${activeSelectedOrder.shopee_order_sn}`}
-              subtitle={`Status: ${activeSelectedOrder.order_status} • Kurir: ${activeSelectedOrder.shipping_carrier || '-'}`}
+              subtitle={`Status: ${ORDER_STATUS_META[activeSelectedOrder.order_status]?.label ?? activeSelectedOrder.order_status} • Kurir: ${activeSelectedOrder.shipping_carrier || '-'}`}
               action={
                 <Button variant="outline" onClick={() => setSelectedOrderSnapshot(null)} className="min-h-8 px-3 py-1 text-xs">
                   Tutup

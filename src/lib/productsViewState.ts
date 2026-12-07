@@ -3,18 +3,21 @@ import {
   parsePeriodFilterState,
   parsePositiveIntPage,
   parseProductStatusFilter,
+  parseProductStockFilter,
   readSessionJson,
   removeSessionKey,
   writeSessionJson,
   type ProductStatusFilter,
+  type ProductStockFilter,
 } from '@/lib/sessionStorage';
 
-export type { ProductStatusFilter };
+export type { ProductStatusFilter, ProductStockFilter };
 export type ProductSortOrder = 'asc' | 'desc';
 
 export interface ProductsViewState {
   search: string;
   statusFilter: ProductStatusFilter;
+  stockStatus: ProductStockFilter;
   sort: ProductSortOrder;
   period: PeriodFilterState;
   page: number;
@@ -41,6 +44,7 @@ export function getDefaultProductsViewState(): ProductsViewState {
   return {
     search: '',
     statusFilter: 'ALL',
+    stockStatus: 'ALL',
     sort: 'asc',
     period: createDefaultPeriodState('30'),
     page: 1,
@@ -58,6 +62,7 @@ export function loadProductsViewState(): ProductsViewState {
   return {
     search: typeof parsed.search === 'string' ? parsed.search : defaults.search,
     statusFilter: parseProductStatusFilter(parsed.statusFilter, defaults.statusFilter),
+    stockStatus: parseProductStockFilter(parsed.stockStatus, defaults.stockStatus),
     sort: parsed.sort === 'desc' ? 'desc' : 'asc',
     period: parsePeriodFilterState(parsed.period, '30'),
     page: parsePositiveIntPage(parsed.page, defaults.page),
