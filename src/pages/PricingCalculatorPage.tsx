@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { InlineFetchingBadge, LoadingState } from '@/components/ui/LoadingSpinner';
 import { api } from '@/lib/api';
+import { BRAND_LOGO_QUERY_KEY } from '@/lib/brandLogo';
 import {
   loadCalculatorDrafts,
   saveCalculatorDraft,
@@ -182,6 +183,7 @@ export function PricingCalculatorPage() {
     onSuccess: (res) => {
       setApplyFeedback({ type: 'ok', text: res.message });
       invalidateCatalogAndAnalytics();
+      void queryClient.invalidateQueries({ queryKey: BRAND_LOGO_QUERY_KEY });
     },
     onError: (err: unknown) => {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Gagal sinkron produk dari Shopee.';
@@ -664,9 +666,9 @@ export function PricingCalculatorPage() {
           role="dialog"
           aria-modal="true"
           aria-label="Atur Skema Potongan Shopee"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[2px]"
         >
-          <Card className="max-h-[90vh] w-full max-w-lg overflow-y-auto">
+          <Card className="gf-modal-panel max-h-[90vh] w-full max-w-lg overflow-y-auto shadow-xl">
             <CardHeader title="Skema Potongan Shopee" />
             <CardContent>
               <form onSubmit={handleFeeModalSubmit} className="space-y-5">
@@ -719,9 +721,9 @@ export function PricingCalculatorPage() {
           role="dialog"
           aria-modal="true"
           aria-label="Konfirmasi Skema Potongan Shopee"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[2px]"
         >
-          <Card className="w-full max-w-md border-amber-500/40">
+          <Card className="gf-modal-panel w-full max-w-md border-amber-500/40 shadow-xl">
             <CardContent className="space-y-4 text-sm text-ink">
               <p>
                 Anda belum menentukan <strong>Skema Potongan Shopee</strong> (saat ini seluruh nilainya masih <code>0</code>).

@@ -34,9 +34,9 @@ export function ConfirmActionModal({
       role="dialog"
       aria-modal="true"
       aria-label={ariaLabel}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[2px]"
     >
-      <Card className="w-full max-w-md border-amber-500/40">
+      <Card className="gf-modal-panel w-full max-w-md border-amber-500/40 shadow-xl">
         <CardContent className="space-y-4 text-sm text-ink">
           <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-tone-warning-bg p-3 text-xs text-tone-warning-ink">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />

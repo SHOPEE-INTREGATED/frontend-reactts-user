@@ -3,28 +3,32 @@
 :root {
   color-scheme: light dark;
 
-  --bg-app-light: #f8fafc;
-  --bg-app-dark: #0b1120;
+  --bg-app-light: #f3f6f5;
+  --bg-app-dark: #090e1a;
+  --bg-sidebar-light: #ebf1ee;
+  --bg-sidebar-dark: #0d1424;
+  --bg-navbar-light: rgba(255, 255, 255, 0.88);
+  --bg-navbar-dark: rgba(17, 24, 39, 0.86);
   --bg-surface-light: #ffffff;
   --bg-surface-dark: #111827;
-  --bg-subtle-light: #f1f5f9;
-  --bg-subtle-dark: #1e293b;
-  --bg-hover-light: #f8fafc;
-  --bg-hover-dark: #1f2937;
+  --bg-subtle-light: #f5f8f7;
+  --bg-subtle-dark: #1a2335;
+  --bg-hover-light: #e4ece8;
+  --bg-hover-dark: #1b2539;
   --bg-input-light: #ffffff;
   --bg-input-dark: #0f172a;
   --text-primary-light: #0f172a;
   --text-primary-dark: #f1f5f9;
   --text-secondary-light: #475569;
   --text-secondary-dark: #94a3b8;
-  --border-subtle-light: #e2e8f0;
-  --border-subtle-dark: #1f2937;
+  --border-subtle-light: #e0e7e4;
+  --border-subtle-dark: #1e293b;
   --border-input-light: #cbd5e1;
   --border-input-dark: #334155;
-  --accent-soft-light: #ecfdf5;
-  --accent-soft-dark: #064e3b;
+  --accent-soft-light: #e2f5ec;
+  --accent-soft-dark: rgba(16, 185, 129, 0.16);
   --accent-text-light: #065f46;
-  --accent-text-dark: #a7f3d0;
+  --accent-text-dark: #6ee7b7;
 
   --tone-success-bg-light: #ecfdf5;
   --tone-success-bg-dark: rgba(16, 185, 129, 0.16);
@@ -47,6 +51,8 @@
   --tone-info-ink-dark: #7dd3fc;
 
   --bg-app: var(--bg-app-light);
+  --bg-sidebar: var(--bg-sidebar-light);
+  --bg-navbar: var(--bg-navbar-light);
   --bg-surface: var(--bg-surface-light);
   --bg-subtle: var(--bg-subtle-light);
   --bg-hover: var(--bg-hover-light);
@@ -69,6 +75,8 @@
 
   @media (prefers-color-scheme: dark) {
     --bg-app: var(--bg-app-dark);
+    --bg-sidebar: var(--bg-sidebar-dark);
+    --bg-navbar: var(--bg-navbar-dark);
     --bg-surface: var(--bg-surface-dark);
     --bg-subtle: var(--bg-subtle-dark);
     --bg-hover: var(--bg-hover-dark);
@@ -91,6 +99,8 @@
 
   @supports (color: light-dark(white, black)) {
     --bg-app: light-dark(var(--bg-app-light), var(--bg-app-dark));
+    --bg-sidebar: light-dark(var(--bg-sidebar-light), var(--bg-sidebar-dark));
+    --bg-navbar: light-dark(var(--bg-navbar-light), var(--bg-navbar-dark));
     --bg-surface: light-dark(var(--bg-surface-light), var(--bg-surface-dark));
     --bg-subtle: light-dark(var(--bg-subtle-light), var(--bg-subtle-dark));
     --bg-hover: light-dark(var(--bg-hover-light), var(--bg-hover-dark));
@@ -125,6 +135,8 @@
 
 @theme inline {
   --color-app: var(--bg-app);
+  --color-sidebar: var(--bg-sidebar);
+  --color-navbar: var(--bg-navbar);
   --color-surface: var(--bg-surface);
   --color-subtle: var(--bg-subtle);
   --color-hover: var(--bg-hover);
@@ -311,6 +323,23 @@ progress.loading-spinner.loading-spinner--current:indeterminate {
   to {
     --arc-start: 360deg;
     --arc-end: 370deg;
+  }
+}
+
+@keyframes gf-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .gf-modal-panel {
+    animation: gf-modal-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 }
 

@@ -26,7 +26,7 @@ export function Button({
       type={type}
       disabled={disabled || loading}
       className={cn(
-        'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60',
+        'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition-all duration-150 motion-safe:active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100',
         VARIANT_CLASSES[variant],
         className,
       )}

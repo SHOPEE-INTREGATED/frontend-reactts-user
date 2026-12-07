@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { LoadingState } from '@/components/ui/LoadingSpinner';
 import { useTheme, type ThemePreference } from '@/context/useTheme';
 import { api } from '@/lib/api';
+import { BRAND_LOGO_QUERY_KEY } from '@/lib/brandLogo';
 import { formatDateTime } from '@/lib/format';
 import type { ShopeeShopSummary } from '@/types/api';
 
@@ -83,9 +84,12 @@ export function SettingsPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.has('shopee')) {
+      if (params.get('shopee') === 'connected') {
+        void queryClient.invalidateQueries({ queryKey: BRAND_LOGO_QUERY_KEY });
+      }
       window.history.replaceState({}, '', window.location.pathname);
     }
-  }, []);
+  }, [queryClient]);
 
   const { data: shopeeStatus, isLoading: isStatusLoading } = useQuery({
     queryKey: ['shopee-status'],
@@ -97,6 +101,7 @@ export function SettingsPage() {
     onSuccess: (res) => {
       setFeedback({ type: 'ok', text: res.message });
       void queryClient.invalidateQueries({ queryKey: ['shopee-status'] });
+      void queryClient.invalidateQueries({ queryKey: BRAND_LOGO_QUERY_KEY });
     },
     onError: (err: unknown) => {
       const msg =

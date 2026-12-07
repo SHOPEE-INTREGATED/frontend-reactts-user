@@ -2,7 +2,7 @@ import { useState } from 'react';
 import * as echarts from 'echarts';
 import { Link } from 'react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { RefreshCw, TrendingUp } from 'lucide-react';
+import { ArrowUpRight, RefreshCw, TrendingUp } from 'lucide-react';
 import { EChartBox } from '@/components/charts/EChartBox';
 import { PeriodRangeFilter } from '@/components/filters/PeriodRangeFilter';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -231,6 +231,9 @@ export function DashboardPage() {
                     : 'warning'
               }
             >
+              {data.shop.status === 'connected' && (
+                <span className="h-2 w-2 rounded-full bg-emerald-500 motion-safe:animate-pulse" aria-hidden="true" />
+              )}
               {data.shop.status === 'connected'
                 ? 'Terhubung Shopee Live/Sandbox'
                 : data.shop.status === 'disconnected'
@@ -260,7 +263,7 @@ export function DashboardPage() {
           <div className="mb-6 grid gap-4 sm:grid-cols-2">
             <Link
               to="/orders?order_status=READY_TO_SHIP"
-              className="flex items-center justify-between rounded-xl border border-line bg-surface p-4 transition-colors hover:border-emerald-500"
+              className="group flex items-center justify-between rounded-xl border border-line bg-surface p-4 shadow-sm transition-all duration-200 hover:border-emerald-500/70 hover:shadow-md motion-safe:hover:-translate-y-0.5"
             >
               <div>
                 <p className="text-xs text-ink-muted">Perlu Segera Dikirim</p>
@@ -271,12 +274,18 @@ export function DashboardPage() {
                     : 'Sinkron dengan tab Perlu Dikirim di Order & Resi'}
                 </p>
               </div>
-              <Badge tone={data.alerts.ready_to_ship_count > 0 ? 'warning' : 'success'}>Perlu Dikirim</Badge>
+              <div className="flex items-center gap-2">
+                <Badge tone={data.alerts.ready_to_ship_count > 0 ? 'warning' : 'success'}>Perlu Dikirim</Badge>
+                <ArrowUpRight
+                  className="h-4 w-4 text-ink-muted transition-transform duration-200 group-hover:text-emerald-600 motion-safe:group-hover:translate-x-0.5 motion-safe:group-hover:-translate-y-0.5"
+                  aria-hidden="true"
+                />
+              </div>
             </Link>
 
             <Link
               to="/products?stock_status=LOW_STOCK"
-              className="flex items-center justify-between rounded-xl border border-line bg-surface p-4 transition-colors hover:border-emerald-500"
+              className="group flex items-center justify-between rounded-xl border border-line bg-surface p-4 shadow-sm transition-all duration-200 hover:border-emerald-500/70 hover:shadow-md motion-safe:hover:-translate-y-0.5"
             >
               <div>
                 <p className="text-xs text-ink-muted">Varian Stok Menipis (1–{data.alerts.low_stock_threshold})</p>
@@ -287,17 +296,23 @@ export function DashboardPage() {
                     : `Semua SKU aktif di atas ${data.alerts.low_stock_threshold} unit`}
                 </p>
               </div>
-              <Badge
-                tone={
-                  data.alerts.low_stock_count > 0
-                    ? 'warning'
-                    : data.alerts.out_of_stock_count > 0
-                      ? 'danger'
-                      : 'success'
-                }
-              >
-                Stok
-              </Badge>
+              <div className="flex items-center gap-2">
+                <Badge
+                  tone={
+                    data.alerts.low_stock_count > 0
+                      ? 'warning'
+                      : data.alerts.out_of_stock_count > 0
+                        ? 'danger'
+                        : 'success'
+                  }
+                >
+                  Stok
+                </Badge>
+                <ArrowUpRight
+                  className="h-4 w-4 text-ink-muted transition-transform duration-200 group-hover:text-emerald-600 motion-safe:group-hover:translate-x-0.5 motion-safe:group-hover:-translate-y-0.5"
+                  aria-hidden="true"
+                />
+              </div>
             </Link>
           </div>
 
@@ -319,7 +334,7 @@ export function DashboardPage() {
                 kpi: data.kpi_month,
               },
             ].map(({ label, dateMeta, kpi }) => (
-              <Card key={label}>
+              <Card key={label} className="hover:border-line-input">
                 <CardContent>
                   <div className="flex items-start justify-between gap-2">
                     <div>
@@ -375,7 +390,7 @@ export function DashboardPage() {
             />
             <CardContent className="space-y-5">
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                <div className="rounded-xl border border-line bg-subtle p-3.5">
+                <div className="rounded-xl border border-line bg-subtle p-3.5 transition-colors duration-150 hover:border-emerald-500/40">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-medium text-ink-muted">Laba Bersih Periode</span>
                     <Badge tone={data.period_summary.net_profit >= 0 ? 'success' : 'danger'}>
@@ -386,7 +401,7 @@ export function DashboardPage() {
                   <p className="mt-0.5 text-[11px] text-ink-muted">Sesudah HPP, potongan &amp; biaya</p>
                 </div>
 
-                <div className="rounded-xl border border-line bg-subtle p-3.5">
+                <div className="rounded-xl border border-line bg-subtle p-3.5 transition-colors duration-150 hover:border-emerald-500/40">
                   <span className="text-xs font-medium text-ink-muted">Omzet Kotor Periode</span>
                   <p className="mt-1.5 text-xl font-bold text-ink">{formatRupiah(data.period_summary.gross_sales)}</p>
                   <p className="mt-0.5 text-[11px] text-ink-muted">
@@ -394,7 +409,7 @@ export function DashboardPage() {
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-line bg-subtle p-3.5">
+                <div className="rounded-xl border border-line bg-subtle p-3.5 transition-colors duration-150 hover:border-emerald-500/40">
                   <span className="text-xs font-medium text-ink-muted">Dana Escrow &amp; Modal HPP</span>
                   <p className="mt-1.5 text-xl font-bold text-ink">{formatRupiah(data.period_summary.escrow_total)}</p>
                   <p className="mt-0.5 text-[11px] text-ink-muted">
@@ -402,7 +417,7 @@ export function DashboardPage() {
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-line bg-subtle p-3.5">
+                <div className="rounded-xl border border-line bg-subtle p-3.5 transition-colors duration-150 hover:border-emerald-500/40">
                   <span className="text-xs font-medium text-ink-muted">Potongan &amp; Biaya Operasional</span>
                   <p className="mt-1.5 text-xl font-bold text-tone-danger-ink">
                     -{formatRupiah(data.period_summary.total_shopee_deductions)}

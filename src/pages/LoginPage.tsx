@@ -1,16 +1,19 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import { Eye, EyeOff, Moon, Sun } from 'lucide-react';
+import { BrandLogoSlot } from '@/components/ui/BrandLogoSlot';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
 import { useAuth } from '@/context/useAuth';
 import { useTheme } from '@/context/useTheme';
+import { formatLoginBrandTitle, readCachedShopName } from '@/lib/brandLogo';
 
 export function LoginPage() {
   const { user, loading, login } = useAuth();
   const { resolvedTheme, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const [email, setEmail] = useState('admin@gesifresh.local');
+  const [loginTitle] = useState(() => formatLoginBrandTitle(readCachedShopName()));
   const [password, setPassword] = useState('password123');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -62,10 +65,10 @@ export function LoginPage() {
 
       <main className="w-full max-w-md">
         <div className="mb-6 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-700 text-lg font-bold text-white">
-            GF
+          <div className="mb-3 flex justify-center">
+            <BrandLogoSlot size="lg" editable={false} />
           </div>
-          <h1 className="text-2xl font-bold text-ink">Gesi Fresh Shopee</h1>
+          <h1 className="text-2xl font-bold text-ink">{loginTitle}</h1>
           <p className="mt-1 text-sm text-ink-muted">Masuk ke dashboard manajemen toko &amp; analitik profit</p>
         </div>
 

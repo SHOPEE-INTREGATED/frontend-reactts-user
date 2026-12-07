@@ -13,6 +13,7 @@ import { InlineFetchingBadge, LoadingState } from '@/components/ui/LoadingSpinne
 import { PaginationControls } from '@/components/ui/PaginationControls';
 import { QueryErrorBanner } from '@/components/ui/QueryErrorBanner';
 import { api } from '@/lib/api';
+import { BRAND_LOGO_QUERY_KEY } from '@/lib/brandLogo';
 import { formatDate, formatRupiah } from '@/lib/format';
 import { buildPeriodApiParams, formatPeriodLabel } from '@/lib/period';
 import { getProductStatusMeta, getProductStockAlertMeta } from '@/lib/productStatus';
@@ -156,6 +157,7 @@ export function ProductsPage() {
     onSuccess: (res) => {
       setFeedback({ type: 'ok', text: res.message });
       invalidateProductQueries();
+      void queryClient.invalidateQueries({ queryKey: BRAND_LOGO_QUERY_KEY });
     },
     onError: (err: unknown) => {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Gagal sinkron produk.';

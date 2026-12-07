@@ -10,6 +10,7 @@ import { InlineFetchingBadge, LoadingState } from '@/components/ui/LoadingSpinne
 import { PaginationControls } from '@/components/ui/PaginationControls';
 import { QueryErrorBanner } from '@/components/ui/QueryErrorBanner';
 import { api } from '@/lib/api';
+import { BRAND_LOGO_QUERY_KEY } from '@/lib/brandLogo';
 import { formatDateTime, formatRupiah } from '@/lib/format';
 import {
   getDefaultOrdersViewState,
@@ -152,6 +153,7 @@ export function OrdersPage() {
       void queryClient.invalidateQueries({ queryKey: ['orders'] });
       void queryClient.invalidateQueries({ queryKey: ['analytics-strategy'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: BRAND_LOGO_QUERY_KEY });
     },
     onError: async (err: unknown) => {
       setFeedback({ type: 'err', text: await extractApiErrorMessage(err, 'Gagal sinkron order.') });
@@ -165,6 +167,7 @@ export function OrdersPage() {
       void queryClient.invalidateQueries({ queryKey: ['orders'] });
       void queryClient.invalidateQueries({ queryKey: ['analytics-strategy'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: BRAND_LOGO_QUERY_KEY });
     },
     onError: async (err: unknown) => {
       setFeedback({ type: 'err', text: await extractApiErrorMessage(err, 'Gagal atur pengiriman.') });
@@ -452,9 +455,9 @@ export function OrdersPage() {
           role="dialog"
           aria-modal="true"
           aria-label={`Detail Pesanan ${activeSelectedOrder.shopee_order_sn}`}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[2px]"
         >
-          <Card className="max-h-[90vh] w-full max-w-xl overflow-auto">
+          <Card className="gf-modal-panel max-h-[90vh] w-full max-w-xl overflow-auto shadow-xl">
             <CardHeader
               title={`Detail Pesanan ${activeSelectedOrder.shopee_order_sn}`}
               subtitle={`Status: ${ORDER_STATUS_META[activeSelectedOrder.order_status]?.label ?? activeSelectedOrder.order_status} • Kurir: ${activeSelectedOrder.shipping_carrier || '-'}`}
@@ -567,9 +570,9 @@ export function OrdersPage() {
           role="dialog"
           aria-modal="true"
           aria-label={`Preview Resi ${labelPreview.orderSn}`}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[2px]"
         >
-          <Card className="max-h-[92vh] w-full max-w-2xl overflow-hidden">
+          <Card className="gf-modal-panel max-h-[92vh] w-full max-w-2xl overflow-hidden shadow-xl">
             <CardHeader
               title={`Resi Pengiriman — ${labelPreview.orderSn}`}
               action={
