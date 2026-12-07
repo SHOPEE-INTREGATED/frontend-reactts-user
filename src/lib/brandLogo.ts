@@ -1,9 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 
-const BRAND_LOGO_STORAGE_KEY = 'gf_brand_logo_v1';
-const BRAND_SHOP_NAME_STORAGE_KEY = 'gf_brand_shop_name_v1';
-export const DEFAULT_BRAND_NAME = 'Gesi Fresh';
+const BRAND_PROFILE_STORAGE_KEY = 'gf_brand_profile_v1';
+const LEGACY_LOGO_STORAGE_KEY = 'gf_brand_logo_v1';
+const LEGACY_SHOP_NAME_STORAGE_KEY = 'gf_brand_shop_name_v1';
+
+export const DEFAULT_UNCONNECTED_BRAND_NAME = 'Shopee Seller';
+export const DEFAULT_CONNECTED_BRAND_NAME = 'Gesi Fresh';
 export const BRAND_LOGO_QUERY_KEY = ['brand-logo'] as const;
 export const MAX_BRAND_LOGO_FILE_BYTES = 5 * 1024 * 1024;
 
@@ -16,31 +19,57 @@ const ALLOWED_IMAGE_MIME_TYPES = new Set([
 
 const ALLOWED_IMAGE_EXTENSION_RE = /\.(png|jpe?g|webp|gif)$/i;
 const VALID_LOGO_DATA_URL_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+const VALID_REMOTE_LOGO_URL_RE = /^https?:\/\/[^\s"'<>]+$/i;
 
 export interface BrandProfileData {
+  isShopeeConnected: boolean;
   brandLogo: string | null;
-  shopName: string | null;
+  shopeeLogoUrl: string | null;
+  isCustomLogo: boolean;
+  shopName: string;
 }
 
 interface BrandLogoApiResponse {
+  is_shopee_connected?: boolean;
   brand_logo?: string | null;
+  shopee_logo_url?: string | null;
+  is_custom_logo?: boolean;
   shop_name?: string | null;
 }
 
-/** Check whether a value is a safe raster data URL accepted for the brand logo. */
+const DEFAULT_UNCONNECTED_PROFILE: BrandProfileData = {
+  isShopeeConnected: false,
+  brandLogo: null,
+  shopeeLogoUrl: null,
+  isCustomLogo: false,
+  shopName: DEFAULT_UNCONNECTED_BRAND_NAME,
+};
+
+/** Check whether a value is a safe raster data URL accepted for uploaded logos. */
 export function isValidBrandLogoDataUrl(value: unknown): value is string {
   return typeof value === 'string' && VALID_LOGO_DATA_URL_RE.test(value);
 }
 
-/** Normalize the active Shopee shop name for top-left brand display. */
-export function resolveBrandDisplayName(shopName?: string | null): string {
-  const trimmed = typeof shopName === 'string' ? shopName.trim() : '';
-  return trimmed !== '' ? trimmed : DEFAULT_BRAND_NAME;
+/** Check whether a value is an accepted image source (safe data URL or Shopee HTTP(S) CDN URL). */
+export function isValidBrandImageSource(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    (VALID_LOGO_DATA_URL_RE.test(value) || VALID_REMOTE_LOGO_URL_RE.test(value.trim()))
+  );
 }
 
-/** Derive 2-letter uppercase fallback initials from the active shop name. */
+/** Normalize the active Shopee shop name for top-left brand display. */
+export function resolveBrandDisplayName(shopName?: string | null, isShopeeConnected = true): string {
+  if (!isShopeeConnected) {
+    return DEFAULT_UNCONNECTED_BRAND_NAME;
+  }
+  const trimmed = typeof shopName === 'string' ? shopName.trim() : '';
+  return trimmed !== '' ? trimmed : DEFAULT_CONNECTED_BRAND_NAME;
+}
+
+/** Derive 2-letter uppercase fallback initials from the active connected shop name. */
 export function deriveBrandInitials(shopName?: string | null): string {
-  const tokens = resolveBrandDisplayName(shopName)
+  const tokens = resolveBrandDisplayName(shopName, true)
     .split(/[\s\-_./|]+/)
     .map((part) => part.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, ''))
     .filter((part) => part.length > 0);
@@ -57,70 +86,74 @@ export function deriveBrandInitials(shopName?: string | null): string {
   return 'GF';
 }
 
-/** Format login page brand title without duplicating the word Shopee. */
-export function formatLoginBrandTitle(shopName?: string | null): string {
-  const name = resolveBrandDisplayName(shopName);
-  return /shopee/i.test(name) ? name : `${name} Shopee`;
-}
-
-/** Read a cached brand logo data URL from localStorage if valid. */
-export function readCachedBrandLogo(): string | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.localStorage.getItem(BRAND_LOGO_STORAGE_KEY);
-    return isValidBrandLogoDataUrl(raw) ? raw : null;
-  } catch {
-    return null;
+/** Normalize raw API branding response cleanly into a single safe profile object. */
+export function normalizeBrandProfile(
+  payload: BrandLogoApiResponse,
+  fallbackShopName?: string | null,
+): BrandProfileData {
+  const isConnected = Boolean(payload.is_shopee_connected);
+  if (!isConnected) {
+    return DEFAULT_UNCONNECTED_PROFILE;
   }
-}
 
-/** Read the cached Shopee shop name from localStorage if present. */
-export function readCachedShopName(): string | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.localStorage.getItem(BRAND_SHOP_NAME_STORAGE_KEY);
-    return raw && raw.trim() !== '' ? raw.trim() : null;
-  } catch {
-    return null;
-  }
-}
+  const candidateName =
+    typeof payload.shop_name === 'string' && payload.shop_name.trim() !== ''
+      ? payload.shop_name.trim()
+      : fallbackShopName;
 
-/** Persist or clear the cached brand logo data URL in localStorage. */
-export function writeCachedBrandLogo(logo: string | null): void {
-  if (typeof window === 'undefined') return;
-  try {
-    if (isValidBrandLogoDataUrl(logo)) {
-      window.localStorage.setItem(BRAND_LOGO_STORAGE_KEY, logo);
-    } else {
-      window.localStorage.removeItem(BRAND_LOGO_STORAGE_KEY);
-    }
-  } catch {
-    // Ignore storage quota or private-browsing errors cleanly
-  }
-}
+  const shopeeLogoUrl = isValidBrandImageSource(payload.shopee_logo_url)
+    ? payload.shopee_logo_url.trim()
+    : null;
+  const brandLogo = isValidBrandImageSource(payload.brand_logo)
+    ? payload.brand_logo.trim()
+    : shopeeLogoUrl;
+  const isCustomLogo = Boolean(payload.is_custom_logo) && isValidBrandLogoDataUrl(brandLogo);
 
-/** Persist or clear the cached Shopee shop name in localStorage. */
-export function writeCachedShopName(shopName: string | null): void {
-  if (typeof window === 'undefined') return;
-  try {
-    const trimmed = typeof shopName === 'string' ? shopName.trim() : '';
-    if (trimmed !== '') {
-      window.localStorage.setItem(BRAND_SHOP_NAME_STORAGE_KEY, trimmed);
-    } else {
-      window.localStorage.removeItem(BRAND_SHOP_NAME_STORAGE_KEY);
-    }
-  } catch {
-    // Ignore storage quota or private-browsing errors cleanly
-  }
-}
-
-function normalizeBrandProfile(payload: BrandLogoApiResponse, fallbackShopName: string | null = null): BrandProfileData {
-  const brandLogo = isValidBrandLogoDataUrl(payload.brand_logo) ? payload.brand_logo : null;
-  const rawName = typeof payload.shop_name === 'string' && payload.shop_name.trim() !== '' ? payload.shop_name.trim() : null;
   return {
+    isShopeeConnected: true,
     brandLogo,
-    shopName: rawName ?? fallbackShopName,
+    shopeeLogoUrl,
+    isCustomLogo,
+    shopName: resolveBrandDisplayName(candidateName, true),
   };
+}
+
+/** Read the cached brand profile from localStorage if valid. */
+export function readCachedBrandProfile(): BrandProfileData {
+  if (typeof window === 'undefined') return DEFAULT_UNCONNECTED_PROFILE;
+  try {
+    const raw = window.localStorage.getItem(BRAND_PROFILE_STORAGE_KEY);
+    if (!raw) return DEFAULT_UNCONNECTED_PROFILE;
+    const parsed = JSON.parse(raw) as Partial<BrandProfileData> | null;
+    if (!parsed || typeof parsed !== 'object' || !parsed.isShopeeConnected) {
+      return DEFAULT_UNCONNECTED_PROFILE;
+    }
+
+    const shopeeLogoUrl = isValidBrandImageSource(parsed.shopeeLogoUrl) ? parsed.shopeeLogoUrl.trim() : null;
+    const brandLogo = isValidBrandImageSource(parsed.brandLogo) ? parsed.brandLogo.trim() : shopeeLogoUrl;
+
+    return {
+      isShopeeConnected: true,
+      brandLogo,
+      shopeeLogoUrl,
+      isCustomLogo: Boolean(parsed.isCustomLogo) && isValidBrandLogoDataUrl(brandLogo),
+      shopName: resolveBrandDisplayName(parsed.shopName, true),
+    };
+  } catch {
+    return DEFAULT_UNCONNECTED_PROFILE;
+  }
+}
+
+/** Persist the normalized brand profile in localStorage so Login and Sidebar start synchronized. */
+export function writeCachedBrandProfile(profile: BrandProfileData): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(BRAND_PROFILE_STORAGE_KEY, JSON.stringify(profile));
+    window.localStorage.removeItem(LEGACY_LOGO_STORAGE_KEY);
+    window.localStorage.removeItem(LEGACY_SHOP_NAME_STORAGE_KEY);
+  } catch {
+    // Ignore storage quota or private-browsing errors cleanly
+  }
 }
 
 function loadImageElement(objectUrl: string): Promise<HTMLImageElement> {
@@ -209,24 +242,20 @@ export function extractLogoErrorMessage(err: unknown): string {
   return 'Gagal memproses foto logo. Silakan coba lagi.';
 }
 
-/** Shared hook syncing the custom brand logo & active Shopee shop name across UI slots, backend DB, and local cache. */
-export function useBrandLogo(enabled = true) {
+/** Shared hook syncing the Shopee logo, manual user override, and shop name across Sidebar and LoginPage. */
+export function useBrandLogo(authenticated = true) {
   const queryClient = useQueryClient();
 
   const logoQuery = useQuery({
     queryKey: BRAND_LOGO_QUERY_KEY,
-    enabled,
-    staleTime: 5 * 60 * 1000,
-    initialData: (): BrandProfileData => ({
-      brandLogo: readCachedBrandLogo(),
-      shopName: readCachedShopName(),
-    }),
+    staleTime: 60 * 1000,
+    initialData: () => readCachedBrandProfile(),
     initialDataUpdatedAt: 0,
     queryFn: async () => {
-      const res = await api.get<BrandLogoApiResponse>('/api/shopee/logo');
+      const endpoint = authenticated ? '/api/shopee/logo' : '/api/brand-preview';
+      const res = await api.get<BrandLogoApiResponse>(endpoint);
       const next = normalizeBrandProfile(res.data);
-      writeCachedBrandLogo(next.brandLogo);
-      writeCachedShopName(next.shopName);
+      writeCachedBrandProfile(next);
       return next;
     },
   });
@@ -238,11 +267,19 @@ export function useBrandLogo(enabled = true) {
         logo_data_url: dataUrl,
       });
       const current = queryClient.getQueryData<BrandProfileData>(BRAND_LOGO_QUERY_KEY);
-      return normalizeBrandProfile({ ...res.data, brand_logo: res.data.brand_logo ?? dataUrl }, current?.shopName ?? null);
+      return normalizeBrandProfile(
+        {
+          is_shopee_connected: res.data.is_shopee_connected ?? true,
+          brand_logo: res.data.brand_logo ?? dataUrl,
+          shopee_logo_url: res.data.shopee_logo_url ?? current?.shopeeLogoUrl ?? null,
+          is_custom_logo: res.data.is_custom_logo ?? true,
+          shop_name: res.data.shop_name,
+        },
+        current?.shopName,
+      );
     },
     onSuccess: (nextProfile) => {
-      writeCachedBrandLogo(nextProfile.brandLogo);
-      writeCachedShopName(nextProfile.shopName);
+      writeCachedBrandProfile(nextProfile);
       queryClient.setQueryData(BRAND_LOGO_QUERY_KEY, nextProfile);
     },
   });
@@ -251,21 +288,33 @@ export function useBrandLogo(enabled = true) {
     mutationFn: async () => {
       const res = await api.delete<BrandLogoApiResponse>('/api/shopee/logo');
       const current = queryClient.getQueryData<BrandProfileData>(BRAND_LOGO_QUERY_KEY);
-      return normalizeBrandProfile({ ...res.data, brand_logo: null }, current?.shopName ?? null);
+      const fallbackShopeeLogo = res.data.shopee_logo_url ?? current?.shopeeLogoUrl ?? null;
+      return normalizeBrandProfile(
+        {
+          is_shopee_connected: res.data.is_shopee_connected ?? true,
+          brand_logo: res.data.brand_logo ?? fallbackShopeeLogo,
+          shopee_logo_url: fallbackShopeeLogo,
+          is_custom_logo: false,
+          shop_name: res.data.shop_name,
+        },
+        current?.shopName,
+      );
     },
     onSuccess: (nextProfile) => {
-      writeCachedBrandLogo(null);
-      writeCachedShopName(nextProfile.shopName);
+      writeCachedBrandProfile(nextProfile);
       queryClient.setQueryData(BRAND_LOGO_QUERY_KEY, nextProfile);
     },
   });
 
-  const profile = logoQuery.data ?? { brandLogo: null, shopName: null };
+  const profile = logoQuery.data ?? DEFAULT_UNCONNECTED_PROFILE;
 
   return {
+    isShopeeConnected: profile.isShopeeConnected,
     brandLogo: profile.brandLogo,
+    shopeeLogoUrl: profile.shopeeLogoUrl,
+    isCustomLogo: profile.isCustomLogo,
     shopName: profile.shopName,
-    displayName: resolveBrandDisplayName(profile.shopName),
+    displayName: profile.shopName,
     initials: deriveBrandInitials(profile.shopName),
     isUploading: uploadMutation.isPending,
     isResetting: resetMutation.isPending,

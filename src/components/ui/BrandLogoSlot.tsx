@@ -2,14 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEv
 import { Camera, RotateCcw, Upload, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
-import {
-  deriveBrandInitials,
-  extractLogoErrorMessage,
-  readCachedBrandLogo,
-  readCachedShopName,
-  resolveBrandDisplayName,
-  useBrandLogo,
-} from '@/lib/brandLogo';
+import { extractLogoErrorMessage, useBrandLogo } from '@/lib/brandLogo';
 import { cn } from '@/lib/utils';
 
 type BrandLogoSize = 'sm' | 'md' | 'lg';
@@ -17,6 +10,7 @@ type BrandLogoSize = 'sm' | 'md' | 'lg';
 interface BrandLogoSlotProps {
   size?: BrandLogoSize;
   editable?: boolean;
+  authenticated?: boolean;
   showCameraBadge?: boolean;
 }
 
@@ -27,31 +21,56 @@ const SIZE_CLASSES: Record<BrandLogoSize, string> = {
 };
 
 function BrandBadgeVisual({
+  isShopeeConnected,
   logoUrl,
   initials,
   brandName,
   size,
   hoverHint,
 }: {
+  isShopeeConnected: boolean;
   logoUrl: string | null;
   initials: string;
   brandName: string;
   size: BrandLogoSize;
   hoverHint?: boolean;
 }) {
+  const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
+
+  if (!isShopeeConnected) {
+    return (
+      <span
+        data-brand-state="unconnected-blank"
+        aria-hidden="true"
+        className={cn(
+          'relative flex shrink-0 items-center justify-center overflow-hidden bg-gradient-to-br from-emerald-600 to-emerald-800 shadow-xs',
+          SIZE_CLASSES[size],
+        )}
+      />
+    );
+  }
+
+  const displayableLogo = logoUrl && failedLogoUrl !== logoUrl ? logoUrl : null;
+
   return (
     <span
+      data-brand-state="connected-shop"
       className={cn(
         'relative flex shrink-0 items-center justify-center overflow-hidden font-bold shadow-xs transition-transform duration-150',
         SIZE_CLASSES[size],
-        logoUrl
+        displayableLogo
           ? 'border border-line bg-surface'
           : 'bg-gradient-to-br from-emerald-600 to-emerald-800 text-white',
         hoverHint && 'motion-safe:group-hover/logo:scale-105',
       )}
     >
-      {logoUrl ? (
-        <img src={logoUrl} alt={`Logo Toko ${brandName}`} className="h-full w-full object-cover" />
+      {displayableLogo ? (
+        <img
+          src={displayableLogo}
+          alt={`Logo Toko ${brandName}`}
+          onError={() => setFailedLogoUrl(displayableLogo)}
+          className="h-full w-full object-cover"
+        />
       ) : (
         initials
       )}
@@ -68,19 +87,27 @@ function BrandBadgeVisual({
   );
 }
 
-/** Top-left store brand badge synced with Shopee shop name, with upload/replace/reset photo popover. */
+/** Top-left store brand badge synced with Shopee profile logo + optional user override when connected. */
 export function BrandLogoSlot({
   size = 'md',
   editable = true,
+  authenticated = editable,
   showCameraBadge = false,
 }: BrandLogoSlotProps) {
-  const { brandLogo, displayName, initials, isUploading, isResetting, uploadLogo, resetLogo } = useBrandLogo(editable);
-  const [cachedLogo] = useState<string | null>(() => readCachedBrandLogo());
-  const [cachedShopName] = useState<string | null>(() => readCachedShopName());
+  const {
+    isShopeeConnected,
+    brandLogo,
+    shopeeLogoUrl,
+    isCustomLogo,
+    displayName,
+    initials,
+    isUploading,
+    isResetting,
+    uploadLogo,
+    resetLogo,
+  } = useBrandLogo(authenticated);
 
-  const activeLogo = editable ? brandLogo : cachedLogo;
-  const activeBrandName = editable ? displayName : resolveBrandDisplayName(cachedShopName);
-  const activeInitials = editable ? initials : deriveBrandInitials(cachedShopName);
+  const canEdit = editable && isShopeeConnected;
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -103,7 +130,7 @@ export function BrandLogoSlot({
   }, []);
 
   useEffect(() => {
-    if (!menuOpen) return;
+    if (!menuOpen || !canEdit) return;
 
     const handlePointerDown = (event: PointerEvent) => {
       if (!containerRef.current?.contains(event.target as Node)) {
@@ -124,10 +151,10 @@ export function BrandLogoSlot({
       document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [closeMenu, menuOpen]);
+  }, [canEdit, closeMenu, menuOpen]);
 
   const handleSelectedFile = async (file: File | undefined) => {
-    if (!file || busy) return;
+    if (!file || busy || !canEdit) return;
     setErrorMsg(null);
     try {
       await uploadLogo(file);
@@ -147,26 +174,58 @@ export function BrandLogoSlot({
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setDragging(false);
-    if (busy) return;
+    if (busy || !canEdit) return;
     const file = event.dataTransfer.files?.[0];
     void handleSelectedFile(file);
   };
 
   const handleReset = async () => {
-    if (busy) return;
+    if (busy || !canEdit) return;
     setErrorMsg(null);
     try {
       await resetLogo();
-      setStatusAnnouncement(`Logo toko dikembalikan ke inisial ${activeInitials}.`);
+      setStatusAnnouncement(
+        shopeeLogoUrl
+          ? 'Logo toko dikembalikan ke logo akun Shopee.'
+          : `Logo toko dikembalikan ke inisial ${initials}.`,
+      );
       closeMenu(true);
     } catch (err: unknown) {
       setErrorMsg(extractLogoErrorMessage(err));
     }
   };
 
-  if (!editable) {
-    return <BrandBadgeVisual logoUrl={activeLogo} initials={activeInitials} brandName={activeBrandName} size={size} />;
+  if (!canEdit) {
+    return (
+      <span
+        title={
+          editable && !isShopeeConnected
+            ? 'Hubungkan akun Shopee di Pengaturan untuk mengganti foto logo'
+            : undefined
+        }
+        className="inline-flex shrink-0 items-center"
+      >
+        <BrandBadgeVisual
+          isShopeeConnected={isShopeeConnected}
+          logoUrl={brandLogo}
+          initials={initials}
+          brandName={displayName}
+          size={size}
+        />
+      </span>
+    );
   }
+
+  const activeStatusText = isCustomLogo
+    ? 'Foto kustom aktif'
+    : brandLogo
+      ? 'Logo akun Shopee aktif'
+      : `Inisial default (${initials})`;
+
+  const resetButtonLabel = shopeeLogoUrl ? 'Reset ke Shopee' : `Reset ${initials}`;
+  const resetTooltip = shopeeLogoUrl
+    ? 'Hapus foto kustom dan kembalikan ke logo akun Shopee'
+    : `Hapus foto kustom dan kembalikan ke ${initials}`;
 
   return (
     <div ref={containerRef} className="relative inline-flex shrink-0 items-center">
@@ -180,17 +239,18 @@ export function BrandLogoSlot({
         aria-haspopup="dialog"
         aria-expanded={menuOpen}
         aria-label={
-          activeLogo
-            ? `Ubah atau hapus foto logo ${activeBrandName}`
-            : `Upload foto ke kotak logo ${activeBrandName}`
+          brandLogo
+            ? `Ubah atau atur ulang foto logo ${displayName}`
+            : `Upload foto ke kotak logo ${displayName}`
         }
-        title={activeLogo ? 'Klik untuk ganti atau hapus foto logo' : 'Klik untuk upload foto logo'}
+        title={brandLogo ? 'Klik untuk ganti atau atur ulang foto logo' : 'Klik untuk upload foto logo'}
         className="group/logo relative inline-flex shrink-0 items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
       >
         <BrandBadgeVisual
-          logoUrl={activeLogo}
-          initials={activeInitials}
-          brandName={activeBrandName}
+          isShopeeConnected
+          logoUrl={brandLogo}
+          initials={initials}
+          brandName={displayName}
           size={size}
           hoverHint
         />
@@ -246,15 +306,14 @@ export function BrandLogoSlot({
 
           <div className="mt-3 flex items-center gap-3">
             <BrandBadgeVisual
-              logoUrl={activeLogo}
-              initials={activeInitials}
-              brandName={activeBrandName}
+              isShopeeConnected
+              logoUrl={brandLogo}
+              initials={initials}
+              brandName={displayName}
               size="lg"
             />
             <div className="min-w-0 text-xs">
-              <p className="font-medium text-ink">
-                {activeLogo ? 'Foto kustom aktif' : `Inisial default (${activeInitials})`}
-              </p>
+              <p className="font-medium text-ink">{activeStatusText}</p>
               <p className="mt-0.5 text-[11px] leading-snug text-ink-muted">
                 JPG, PNG, atau WebP (maks. 5 MB). Otomatis dipotong persegi.
               </p>
@@ -274,7 +333,13 @@ export function BrandLogoSlot({
             <div className="mt-3 flex items-center justify-center rounded-lg border border-line bg-subtle px-3 py-2 text-xs text-ink-muted">
               <LoadingSpinner
                 size="sm"
-                label={isUploading ? 'Mengunggah foto...' : `Mengembalikan ${activeInitials}...`}
+                label={
+                  isUploading
+                    ? 'Mengunggah foto...'
+                    : shopeeLogoUrl
+                      ? 'Mengembalikan ke logo Shopee...'
+                      : `Mengembalikan ${initials}...`
+                }
               />
             </div>
           ) : (
@@ -286,18 +351,18 @@ export function BrandLogoSlot({
                 onClick={() => fileInputRef.current?.click()}
               >
                 <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                {activeLogo ? 'Ganti Foto' : 'Upload Foto'}
+                {brandLogo ? 'Ganti Foto' : 'Upload Foto'}
               </Button>
-              {activeLogo && (
+              {isCustomLogo && (
                 <Button
                   type="button"
                   variant="secondary"
                   className="min-h-8 px-2.5 py-1.5 text-xs"
                   onClick={() => void handleReset()}
-                  title={`Hapus foto kustom dan kembalikan ke ${activeInitials}`}
+                  title={resetTooltip}
                 >
                   <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                  {`Reset ${activeInitials}`}
+                  {resetButtonLabel}
                 </Button>
               )}
             </div>

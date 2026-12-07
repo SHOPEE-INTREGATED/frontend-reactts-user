@@ -6,14 +6,14 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
 import { useAuth } from '@/context/useAuth';
 import { useTheme } from '@/context/useTheme';
-import { formatLoginBrandTitle, readCachedShopName } from '@/lib/brandLogo';
+import { useBrandLogo } from '@/lib/brandLogo';
 
 export function LoginPage() {
   const { user, loading, login } = useAuth();
   const { resolvedTheme, toggleTheme } = useTheme();
   const navigate = useNavigate();
+  const { displayName } = useBrandLogo(false);
   const [email, setEmail] = useState('admin@gesifresh.local');
-  const [loginTitle] = useState(() => formatLoginBrandTitle(readCachedShopName()));
   const [password, setPassword] = useState('password123');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -64,16 +64,20 @@ export function LoginPage() {
       </div>
 
       <main className="w-full max-w-md">
-        <div className="mb-6 text-center">
-          <div className="mb-3 flex justify-center">
-            <BrandLogoSlot size="lg" editable={false} />
-          </div>
-          <h1 className="text-2xl font-bold text-ink">{loginTitle}</h1>
-          <p className="mt-1 text-sm text-ink-muted">Masuk ke dashboard manajemen toko &amp; analitik profit</p>
-        </div>
+        <Card className="shadow-md">
+          <CardContent className="p-6 sm:p-7">
+            <div className="mb-5 flex items-center justify-between gap-3 border-b border-line pb-4">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <BrandLogoSlot size="md" editable={false} authenticated={false} />
+                <span className="truncate text-sm font-bold text-ink">{displayName}</span>
+              </div>
+              <span className="inline-flex shrink-0 items-center rounded-full border border-line bg-subtle px-2.5 py-0.5 text-[11px] font-medium text-ink-muted">
+                Admin Portal
+              </span>
+            </div>
 
-        <Card>
-          <CardContent>
+            <h1 className="mb-4 text-xl font-bold text-ink">Masuk</h1>
+
             {errorMsg && (
               <div
                 role="alert"
@@ -141,16 +145,9 @@ export function LoginPage() {
               </div>
 
               <Button type="submit" loading={submitting} className="w-full">
-                {submitting ? 'Memproses...' : 'Masuk ke Dashboard'}
+                {submitting ? 'Memproses...' : 'Masuk'}
               </Button>
             </form>
-
-            <div className="mt-5 rounded-lg border border-emerald-500/30 bg-tone-success-bg p-3 text-xs text-tone-success-ink">
-              <p className="font-semibold">Akun Demo Lokal (hasil seeder):</p>
-              <p className="mt-0.5">
-                Email: <code>admin@gesifresh.local</code> • Password: <code>password123</code>
-              </p>
-            </div>
           </CardContent>
         </Card>
       </main>
