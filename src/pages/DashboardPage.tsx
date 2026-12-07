@@ -13,6 +13,7 @@ import { InlineFetchingBadge, LoadingState } from '@/components/ui/LoadingSpinne
 import { QueryErrorBanner } from '@/components/ui/QueryErrorBanner';
 import { useTheme } from '@/context/useTheme';
 import { api } from '@/lib/api';
+import { resolveShopConnectionBadge } from '@/lib/brandLogo';
 import {
   buildModernTooltipBase,
   escapeChartHtml,
@@ -210,6 +211,8 @@ export function DashboardPage() {
     ],
   };
 
+  const shopBadge = data ? resolveShopConnectionBadge(data.shop.status, data.shop.shop_id) : null;
+
   return (
     <AppLayout
       title="Ringkasan Toko & Profit"
@@ -221,24 +224,12 @@ export function DashboardPage() {
       actions={
         <>
           {isFetching && !isLoading && <InlineFetchingBadge label="Menyegarkan data..." />}
-          {data && (
-            <Badge
-              tone={
-                data.shop.status === 'connected'
-                  ? 'success'
-                  : data.shop.status === 'disconnected'
-                    ? 'danger'
-                    : 'warning'
-              }
-            >
-              {data.shop.status === 'connected' && (
+          {shopBadge && (
+            <Badge tone={shopBadge.tone}>
+              {shopBadge.isConnected && (
                 <span className="h-2 w-2 rounded-full bg-emerald-500 motion-safe:animate-pulse" aria-hidden="true" />
               )}
-              {data.shop.status === 'connected'
-                ? 'Terhubung Shopee Live/Sandbox'
-                : data.shop.status === 'disconnected'
-                  ? 'Terputus (Otorisasi Ulang)'
-                  : 'Mode Demo Lokal'}
+              {shopBadge.label}
             </Badge>
           )}
           <Button variant="outline" onClick={() => void refetch()} loading={isFetching}>

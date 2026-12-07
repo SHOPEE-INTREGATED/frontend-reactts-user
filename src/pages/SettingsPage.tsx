@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronUp, ExternalLink, Monitor, Moon, RefreshCw, Sun } from 'lucide-react';
 import { AppLayout } from '@/components/layout/AppLayout';
+import { AccountSecurityCard } from '@/components/settings/AccountSecurityCard';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { LoadingState } from '@/components/ui/LoadingSpinner';
 import { useTheme, type ThemePreference } from '@/context/useTheme';
 import { api } from '@/lib/api';
-import { BRAND_LOGO_QUERY_KEY } from '@/lib/brandLogo';
+import { BRAND_LOGO_QUERY_KEY, resolveShopConnectionBadge } from '@/lib/brandLogo';
 import { formatDateTime } from '@/lib/format';
 import type { ShopeeShopSummary } from '@/types/api';
 
@@ -135,6 +136,9 @@ export function SettingsPage() {
   const syncLogs = shopeeStatus?.recent_sync_logs ?? [];
   const webhookLogs = shopeeStatus?.recent_webhooks ?? [];
   const totalConnectionLogs = syncLogs.length + webhookLogs.length;
+  const shopBadge = shopeeStatus
+    ? resolveShopConnectionBadge(shopeeStatus.shop.status, shopeeStatus.shop.shop_id)
+    : null;
 
   return (
     <AppLayout
@@ -188,29 +192,13 @@ export function SettingsPage() {
         </CardContent>
       </Card>
 
+      <AccountSecurityCard />
+
       <Card>
         <CardHeader
           title="Status Koneksi Toko Shopee"
           subtitle="Kelola koneksi OAuth antara aplikasi ini dengan toko Shopee Seller Centre Anda"
-          action={
-            shopeeStatus && (
-              <Badge
-                tone={
-                  shopeeStatus.shop.status === 'connected'
-                    ? 'success'
-                    : shopeeStatus.shop.status === 'disconnected'
-                      ? 'danger'
-                      : 'warning'
-                }
-              >
-                {shopeeStatus.shop.status === 'connected'
-                  ? 'Connected'
-                  : shopeeStatus.shop.status === 'disconnected'
-                    ? 'Terputus (Otorisasi Ulang)'
-                    : 'Mode Demo'}
-              </Badge>
-            )
-          }
+          action={shopBadge && <Badge tone={shopBadge.tone}>{shopBadge.label}</Badge>}
         />
         <CardContent className="space-y-4 text-sm">
           {isStatusLoading && <LoadingState label="Memuat status koneksi Shopee..." />}
@@ -220,7 +208,9 @@ export function SettingsPage() {
                 <div className="flex justify-between py-2">
                   <dt className="text-ink-muted">Toko Aktif</dt>
                   <dd className="font-semibold">
-                    {shopeeStatus.shop.shop_name} (ID: {shopeeStatus.shop.shop_id})
+                    {shopeeStatus.shop.shop_id > 0
+                      ? `${shopeeStatus.shop.shop_name} (ID: ${shopeeStatus.shop.shop_id})`
+                      : `${shopeeStatus.shop.shop_name} (Belum terhubung)`}
                   </dd>
                 </div>
                 <div className="flex justify-between py-2">

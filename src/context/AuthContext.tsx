@@ -66,8 +66,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     queryClient.clear();
   }, [queryClient]);
 
+  const setUserData = useCallback(
+    (nextUser: User) => {
+      queryClient.setQueryData(['auth-user'], nextUser);
+    },
+    [queryClient],
+  );
+
   return (
-    <AuthContext.Provider value={{ user, loading: isLoading, login, logout }}>
+    <AuthContext.Provider value={{ user, loading: isLoading, login, logout, setUserData }}>
       {children}
     </AuthContext.Provider>
   );

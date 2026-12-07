@@ -6,7 +6,36 @@ const LEGACY_LOGO_STORAGE_KEY = 'gf_brand_logo_v1';
 const LEGACY_SHOP_NAME_STORAGE_KEY = 'gf_brand_shop_name_v1';
 
 export const DEFAULT_UNCONNECTED_BRAND_NAME = 'Shopee Seller';
-export const DEFAULT_CONNECTED_BRAND_NAME = 'Gesi Fresh';
+export const DEFAULT_CONNECTED_BRAND_NAME = 'Shopee Seller';
+
+export interface ShopConnectionBadge {
+  tone: 'success' | 'danger' | 'warning';
+  label: string;
+  isConnected: boolean;
+}
+
+/** Resolve unified status badge tone and label for connected, disconnected, or pending Shopee store states. */
+export function resolveShopConnectionBadge(status: string, shopId: number): ShopConnectionBadge {
+  if (status === 'connected') {
+    return {
+      tone: 'success',
+      label: 'Terhubung Shopee Live/Sandbox',
+      isConnected: true,
+    };
+  }
+  if (status === 'disconnected' && shopId > 0) {
+    return {
+      tone: 'danger',
+      label: 'Terputus (Otorisasi Ulang)',
+      isConnected: false,
+    };
+  }
+  return {
+    tone: 'warning',
+    label: 'Belum Terhubung Shopee',
+    isConnected: false,
+  };
+}
 export const BRAND_LOGO_QUERY_KEY = ['brand-logo'] as const;
 export const MAX_BRAND_LOGO_FILE_BYTES = 5 * 1024 * 1024;
 

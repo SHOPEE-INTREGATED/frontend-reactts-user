@@ -6,10 +6,12 @@ import { useAuth } from '@/context/useAuth';
 import { LoadingState } from '@/components/ui/LoadingSpinner';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { ExpensesPage } from '@/pages/ExpensesPage';
+import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { OrdersPage } from '@/pages/OrdersPage';
 import { PricingCalculatorPage } from '@/pages/PricingCalculatorPage';
 import { ProductsPage } from '@/pages/ProductsPage';
+import { ResetPasswordPage } from '@/pages/ResetPasswordPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { StrategyAnalyticsPage } from '@/pages/StrategyAnalyticsPage';
 
@@ -44,6 +46,8 @@ export function App() {
           <BrowserRouter>
             <Routes>
               <Route path="/login" element={<LoginPage />} />
+              <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+              <Route path="/reset-password" element={<ResetPasswordPage />} />
               <Route
                 path="/"
                 element={
