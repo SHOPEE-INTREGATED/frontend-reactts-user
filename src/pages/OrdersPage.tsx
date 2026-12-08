@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, ExternalLink, Printer, RefreshCw, Truck } from 'lucide-react';
+import { Download, ExternalLink, FileText, Printer, RefreshCw, Truck } from 'lucide-react';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -108,6 +108,9 @@ export function OrdersPage() {
     });
   };
   const [labelPreview, setLabelPreview] = useState<LabelPreviewState | null>(null);
+  const labelFrameRef = useRef<HTMLIFrameElement>(null);
+  const printOnLoadRef = useRef(false);
+  const [printStatus, setPrintStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const labelBlobUrlRef = useRef<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -120,11 +123,26 @@ export function OrdersPage() {
   }, []);
 
   const closeLabelPreview = () => {
+    printOnLoadRef.current = false;
     if (labelBlobUrlRef.current) {
       URL.revokeObjectURL(labelBlobUrlRef.current);
       labelBlobUrlRef.current = null;
     }
     setLabelPreview(null);
+  };
+
+  const printLabel = () => {
+    const pdfWindow = labelFrameRef.current?.contentWindow;
+    if (!pdfWindow) {
+      setPrintStatus('unavailable');
+      return;
+    }
+    try {
+      pdfWindow.focus();
+      pdfWindow.print();
+    } catch {
+      setPrintStatus('unavailable');
+    }
   };
 
   const { data, isLoading, isFetching, error, refetch } = useQuery({
@@ -175,7 +193,7 @@ export function OrdersPage() {
   });
 
   const openShippingLabel = useMutation({
-    mutationFn: async (order: Order) => {
+    mutationFn: async ({ order }: { order: Order; print?: boolean }) => {
       const res = await api.get<Blob>(`/api/orders/${order.id}/shipping-label`, {
         responseType: 'blob',
         headers: { Accept: 'application/pdf, application/json' },
@@ -185,7 +203,7 @@ export function OrdersPage() {
         blob: res.data,
       };
     },
-    onSuccess: ({ orderSn, blob }) => {
+    onSuccess: ({ orderSn, blob }, { print }) => {
       setFeedback(null);
       const pdfBlob = blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' });
       const blobUrl = URL.createObjectURL(pdfBlob);
@@ -193,6 +211,8 @@ export function OrdersPage() {
         URL.revokeObjectURL(labelBlobUrlRef.current);
       }
       labelBlobUrlRef.current = blobUrl;
+      printOnLoadRef.current = Boolean(print);
+      setPrintStatus('loading');
       setLabelPreview({
         orderSn,
         blobUrl,
@@ -348,7 +368,8 @@ export function OrdersPage() {
                 ) : (
                   orders.map((order) => {
                     const isShippingRow = shipOrder.isPending && shipOrder.variables === order.id;
-                    const isPrintingRow = openShippingLabel.isPending && openShippingLabel.variables?.id === order.id;
+                    const loadingLabel = openShippingLabel.isPending && openShippingLabel.variables.order.id === order.id;
+                    const loadingPrint = loadingLabel && openShippingLabel.variables?.print === true;
                     const internalMeta = INTERNAL_STATUS_META[order.internal_fulfillment_status] ?? {
                       label: order.internal_fulfillment_status,
                       tone: 'neutral' as const,
@@ -419,13 +440,23 @@ export function OrdersPage() {
                               )}
                               <Button
                                 variant="outline"
-                                loading={isPrintingRow}
-                                disabled={isPrintingRow}
-                                onClick={() => openShippingLabel.mutate(order)}
+                                loading={loadingLabel && !loadingPrint}
+                                disabled={openShippingLabel.isPending}
+                                onClick={() => openShippingLabel.mutate({ order })}
                                 className="min-h-8 px-2.5 py-1 text-xs"
                               >
-                                {!isPrintingRow && <Printer className="h-3.5 w-3.5" aria-hidden="true" />}
+                                {(!loadingLabel || loadingPrint) && <FileText className="h-3.5 w-3.5" aria-hidden="true" />}
                                 <span>Resi</span>
+                              </Button>
+                              <Button
+                                variant="outline"
+                                loading={loadingPrint}
+                                disabled={openShippingLabel.isPending}
+                                onClick={() => openShippingLabel.mutate({ order, print: true })}
+                                className="min-h-8 whitespace-nowrap px-2.5 py-1 text-xs"
+                              >
+                                {!loadingPrint && <Printer className="h-3.5 w-3.5" aria-hidden="true" />}
+                                Cetak PDF
                               </Button>
                             </div>
                           )}
@@ -577,6 +608,10 @@ export function OrdersPage() {
               title={`Resi Pengiriman — ${labelPreview.orderSn}`}
               action={
                 <div className="flex flex-wrap items-center gap-2">
+                  <Button onClick={printLabel} disabled={printStatus !== 'ready'} className="min-h-8 px-3 py-1 text-xs">
+                    <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                    Cetak PDF
+                  </Button>
                   <a
                     href={labelPreview.blobUrl}
                     download={labelPreview.filename}
@@ -601,7 +636,22 @@ export function OrdersPage() {
               }
             />
             <CardContent className="p-3">
+              {printStatus === 'unavailable' && (
+                <p role="status" className="mb-2 text-sm text-ink">
+                  Pilih Buka Tab Baru untuk mencetak dari penampil PDF browser.
+                </p>
+              )}
               <iframe
+                key={labelPreview.blobUrl}
+                ref={labelFrameRef}
+                onLoad={() => {
+                  setPrintStatus('ready');
+                  if (printOnLoadRef.current) {
+                    printOnLoadRef.current = false;
+                    printLabel();
+                  }
+                }}
+                onError={() => setPrintStatus('unavailable')}
                 title={`Preview PDF Resi ${labelPreview.orderSn}`}
                 src={labelPreview.blobUrl}
                 className="h-[72vh] w-full rounded-lg border border-line bg-white"

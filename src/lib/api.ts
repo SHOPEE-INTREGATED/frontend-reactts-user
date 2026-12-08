@@ -1,9 +1,9 @@
 import axios from 'axios';
 
 function resolveApiBaseUrl(): string {
-  const configured = (import.meta.env.VITE_API_URL as string | undefined) || 'http://localhost:8000';
+  const configured = (import.meta.env.VITE_API_URL as string | undefined) || '';
   if (
-    import.meta.env.DEV &&
+    (import.meta.env.DEV || !['localhost', '127.0.0.1'].includes(window.location.hostname)) &&
     /^https?:\/\/(localhost|127\.0\.0\.1):8000\/?$/i.test(configured)
   ) {
     return '';
